@@ -158,10 +158,43 @@ class Device:
         if display >= 0:
             self._display_id = display
             logger.info(f"[mobile] virtual display ready: {display}")
-        else:
-            self._display_id = -1
-            logger.error("[mobile] ensure virtual display failed")
+            return self._display_id
+        # 实测 2026-11-28：任务运行中虚拟屏帧服务偶发被系统回收，但 Shizuku 依然可用；
+        # 尝试自动重建一次虚拟屏流并重新挂载游戏，避免中途无故中断任务。
+        recovered = self._try_recover_background_display()
+        if recovered >= 0:
+            return recovered
+        self._display_id = -1
+        logger.error("[mobile] ensure virtual display failed")
         return self._display_id
+
+    def _try_recover_background_display(self) -> int:
+        """虚拟屏流意外停止但 Shizuku 仍可用时，带冷却地自动重建一次后台虚拟屏。"""
+        now = time.monotonic()
+        last_at = float(getattr(self, '_last_vd_recover_at', 0.0) or 0.0)
+        if now - last_at < 8.0:
+            return -1
+        if callable(getattr(bridge, 'shizuku_available', None)) and not bridge.shizuku_available():
+            return -1
+        self._last_vd_recover_at = now
+        try:
+            logger.warning('[mobile] background display stopped while Shizuku is alive; attempting auto-recovery')
+            if not bridge.vdstream_running() and not bridge.vdstream_start(1280, 720):
+                logger.warning(f'[mobile] auto-recovery vdstream_start failed: {bridge.vdstream_status()}')
+                return -1
+            target = self._target()
+            disp = bridge.display_ensure_app(target)
+            if disp < 0:
+                bridge.ensure_game_started(target)
+                disp = bridge.display_ensure_app(target)
+            if disp >= 0:
+                self._display_id = disp
+                self._native_frame_id = -1
+                logger.info(f'[mobile] background display recovered -> display {disp}')
+                return disp
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f'[mobile] background display auto-recovery failed: {exc!r}')
+        return -1
 
     def _dismiss_system_dialog(self) -> bool:
         """检测并关闭系统/游戏弹窗（退出确认、资源包下载、每日一签等）。返回是否关掉了一个弹窗。
@@ -227,7 +260,8 @@ class Device:
         while True:
             checkpoint()
             if not bridge.vdstream_running():
-                raise RuntimeError('background capture stopped; refusing main-screen fallback')
+                if self._try_recover_background_display() < 0 or not bridge.vdstream_running():
+                    raise RuntimeError('background capture stopped; refusing main-screen fallback')
             if (time.monotonic() - self._last_capture >= self._screenshot_interval
                     and callable(getattr(bridge, 'vdstream_capture', None))):
                 bridge.vdstream_capture(85)

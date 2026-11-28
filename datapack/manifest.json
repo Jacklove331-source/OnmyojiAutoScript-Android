@@ -1,12 +1,12 @@
 {
-  "version": "2026.11.27.185655",
+  "version": "2026.11.29.072839",
   "source": "mobile",
-  "note": "热更修复: 修复资产巡检误点庭院悬赏封印且无法关闭、登录守卫自动关闭悬赏弹窗、修复 game_running 误报导致空闲不关游戏",
-  "updated_at": "2026-11-27T18:56:55",
+  "note": "热更修复: 修复集体任务「首领退治」误判退出弹窗致连环卡死；修复结界红点失配；集体任务缺材料前自动关弹窗；虚拟屏中途断流自动重建；诊断日志精准绑定失败任务",
+  "updated_at": "2026-11-29T07:28:39",
   "file": "datapack/oas-patch.zip",
-  "size_bytes": 26542661,
+  "size_bytes": 26544287,
   "file_count": 3579,
-  "sha256": "ed59480b5daa6058bf39d04af3a1de4355c7f51f5ddbc74ff38164c86c35881e",
+  "sha256": "47eff3692a85363362d3671a18393e3a9acca2a300918d2293860a7fac3ae9bc",
   "apk": {
     "version_name": "0.3.5",
     "build_number": 83,

@@ -228,10 +228,17 @@ class ScriptTask(GameUi, ReplaceShikigami, KekkaiUtilizeAssets):
             if not timer_fallback.reached():
                 continue
             fallback += 1
-            if self.appear(self.I_GUILD_INFO):
-                # 确认在寮页但入口按钮失配（活动装饰），按固定坐标直点“结界”入口
+            on_guild_page = (
+                self.appear(self.I_GUILD_INFO, threshold=0.65)
+                or self.appear(self.I_GUILD_REALM, threshold=0.65)
+                or self.ui_page_appear(page_guild)
+            )
+            if on_guild_page:
+                # 实测 2026-11-28：阴阳寮右下角「结界」「寮信息」均挂红点/活动装饰时模板分数骤降，
+                # 确认仍在 page_guild 时直接按固定坐标点击「结界」入口并清卡死计数。
                 logger.warning(f'goto_realm fallback {fallback}: click realm entry by fixed coordinate')
                 self.device.click(1098, 650, control_name='KU_GUILD_REALM_FIXED')
+                self.device.stuck_record_clear()
             else:
                 # 点空白处关闭可能存在的通知弹窗（如抽签结果横幅）
                 logger.warning(f'goto_realm fallback {fallback}: dismiss popup')

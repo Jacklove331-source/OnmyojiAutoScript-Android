@@ -127,6 +127,7 @@ def run_task(name: str, config_name: str = 'oas1', wait: bool = False,
         def worker() -> None:
             ok, cancelled, error_text = False, False, ''
             file_handler = None
+            log_file_path = ''
             saved_phase = {'value': 'starting'}
 
             def _on_pause(is_paused: bool) -> None:
@@ -149,6 +150,7 @@ def run_task(name: str, config_name: str = 'oas1', wait: bool = False,
                     workspace = prepare_workspace()
                     try:
                         file_handler = _task_log_handler(workspace, config_name, name, run_id)
+                        log_file_path = str(getattr(file_handler, 'baseFilename', '') or '')
                         _FILE_LOGGER.addHandler(file_handler)
                         business_logger.addHandler(file_handler)
                     except OSError as error:
@@ -229,8 +231,10 @@ def run_task(name: str, config_name: str = 'oas1', wait: bool = False,
                         file_handler.close()
                     except OSError as error:
                         _log(f'could not close task log: {error}')
+                log_tail_snapshot: list[str] = []
                 with _LOCK:
                     if TASK_STATE['run_id'] == run_id:
+                        log_tail_snapshot = list(TASK_STATE.get('log_tail') or [])
                         TASK_STATE.update({
                             'running': False, 'finished_at': time.time(), 'ok': ok,
                             'error': error_text, 'cancelled': cancelled,
@@ -245,6 +249,8 @@ def run_task(name: str, config_name: str = 'oas1', wait: bool = False,
                             task=name,
                             config_name=config_name,
                             note=error_text or f'{name} failed',
+                            log_file=log_file_path,
+                            log_tail=log_tail_snapshot,
                         )
                     except Exception:  # noqa: BLE001
                         pass

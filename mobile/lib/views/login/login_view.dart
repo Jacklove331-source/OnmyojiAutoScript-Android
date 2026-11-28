@@ -9,7 +9,6 @@ import 'package:flutter_form_builder/flutter_form_builder.dart';
 
 import 'package:oasx/api/api_client.dart';
 import 'package:oasx/views/layout/appbar.dart';
-import 'package:oasx/utils/platform_utils.dart';
 
 part './login_binding.dart';
 part '../../controller/login/login_controller.dart';
@@ -22,8 +21,6 @@ class LoginView extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: buildPlatformAppBar(context, isCollapsed: false),
-      floatingActionButton: PlatformUtils.isWindows ? _serverButton() : null,
-      // floatingActionButtonLocation: FloatingActionButtonLocation.centerTop,
       body: _login(context),
     );
   }
@@ -119,14 +116,5 @@ class LoginView extends StatelessWidget {
       },
       child: const Text('Login'),
     ).padding(horizontal: 20, top: 40);
-  }
-
-  Widget _serverButton() {
-    return FloatingActionButton(
-        heroTag: 'SERVER',
-        child: const Icon(Icons.developer_board_rounded),
-        onPressed: () {
-          Get.toNamed('/server');
-        });
   }
 }

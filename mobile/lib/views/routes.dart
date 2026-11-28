@@ -4,7 +4,6 @@ import 'package:oasx/views/layout/layout.dart';
 import 'package:oasx/views/layout/binding.dart';
 import 'package:oasx/views/login/login_view.dart';
 import 'package:oasx/views/settings/settings_view.dart';
-import 'package:oasx/views/server/server_view.dart';
 import 'package:oasx/views/live/live_view.dart';
 
 class Routes {
@@ -29,13 +28,6 @@ class Routes {
     GetPage(
       name: '/live',
       page: () => const LiveView(),
-    ),
-    GetPage(
-      name: '/server',
-      page: () => const ServerView(),
-      binding: BindingsBuilder(() {
-        Get.put<ServerController>(ServerController());
-      }),
     ),
   ];
 }

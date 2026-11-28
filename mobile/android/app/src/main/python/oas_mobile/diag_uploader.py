@@ -274,22 +274,34 @@ def capture_current_frame() -> bytes:
     return b""
 
 
-def _collect_recent_log_text(workspace: str, max_lines: int = 400) -> str:
+def _collect_recent_log_text(
+    workspace: str,
+    max_lines: int = 400,
+    log_file: str = "",
+    log_tail: list[str] | None = None,
+) -> str:
     parts: list[str] = []
-    try:
-        from . import task_runner
+    tail = list(log_tail) if log_tail else []
+    if not tail:
+        try:
+            from . import task_runner
 
-        t_stat = task_runner.status()
-        tail = t_stat.get("log_tail") or []
-        if tail:
-            parts.append("=== task_runner.log_tail ===")
-            parts.extend(str(line) for line in tail)
-    except Exception:  # noqa: BLE001
-        pass
+            t_stat = task_runner.status()
+            tail = list(t_stat.get("log_tail") or [])
+        except Exception:  # noqa: BLE001
+            tail = []
+    if tail:
+        parts.append("=== task_runner.log_tail ===")
+        parts.extend(str(line) for line in tail)
 
     try:
         log_root = _workspace_path(workspace) / "log"
-        if log_root.exists():
+        target_path: Path | None = None
+        if log_file:
+            cand = Path(log_file)
+            if cand.is_file():
+                target_path = cand
+        if target_path is None and log_root.exists():
             candidates = []
             for p in log_root.rglob("*"):
                 if p.is_file() and p.suffix.lower() in (".txt", ".log"):
@@ -299,13 +311,18 @@ def _collect_recent_log_text(workspace: str, max_lines: int = 400) -> str:
                         continue
             candidates.sort(key=lambda item: item[0], reverse=True)
             if candidates:
-                latest_path = candidates[0][1]
-                raw = latest_path.read_bytes()
-                if len(raw) > _MAX_LOG_BYTES:
-                    raw = raw[-_MAX_LOG_BYTES:]
-                lines = raw.decode("utf-8", errors="replace").splitlines()[-max_lines:]
-                parts.append(f"\n=== latest file: {latest_path.relative_to(log_root).as_posix()} ===")
-                parts.extend(lines)
+                target_path = candidates[0][1]
+        if target_path is not None:
+            raw = target_path.read_bytes()
+            if len(raw) > _MAX_LOG_BYTES:
+                raw = raw[-_MAX_LOG_BYTES:]
+            lines = raw.decode("utf-8", errors="replace").splitlines()[-max_lines:]
+            try:
+                rel_name = target_path.relative_to(log_root).as_posix()
+            except ValueError:
+                rel_name = target_path.name
+            parts.append(f"\n=== task file: {rel_name} ===")
+            parts.extend(lines)
     except Exception:  # noqa: BLE001
         pass
 
@@ -341,6 +358,8 @@ def _build_bundle(
     secret: str,
     include_screenshot: bool = True,
     screenshot_bytes: bytes | None = None,
+    log_file: str = "",
+    log_tail: list[str] | None = None,
 ) -> tuple[bytes, dict]:
     now = _now_bj()
     sched_status = {}
@@ -467,7 +486,10 @@ def _build_bundle(
         )
         zf.writestr(
             "task_log.txt",
-            _mask_secret(_collect_recent_log_text(workspace), secret),
+            _mask_secret(
+                _collect_recent_log_text(workspace, log_file=log_file, log_tail=log_tail),
+                secret,
+            ),
         )
         zf.writestr(
             "config_snapshot.json",
@@ -540,6 +562,8 @@ def upload_report(
     note: str = "",
     include_screenshot: bool = True,
     screenshot_bytes: bytes | None = None,
+    log_file: str = "",
+    log_tail: list[str] | None = None,
 ) -> dict:
     """打包当前现场（日志+配置+状态+截图）并上传到个人私有仓库。"""
     cfg = _load_effective_config(workspace)
@@ -563,6 +587,8 @@ def upload_report(
             secret=token,
             include_screenshot=include_screenshot,
             screenshot_bytes=screenshot_bytes,
+            log_file=log_file,
+            log_tail=log_tail,
         )
         now = _now_bj()
         day_str = now.strftime("%Y%m%d")
@@ -610,6 +636,8 @@ def trigger_auto_upload(
     config_name: str = "",
     note: str = "",
     include_screenshot: bool = True,
+    log_file: str = "",
+    log_tail: list[str] | None = None,
 ) -> bool:
     """异常/掉线时后台异步自动上传（带冷却节流，绝不阻塞主流程）。"""
     try:
@@ -626,6 +654,7 @@ def trigger_auto_upload(
 
         # 在当前线程快速抢拍一帧（避免后台线程晚几秒才拍导致现场画面变掉）
         shot = capture_current_frame() if include_screenshot else b""
+        tail_copy = list(log_tail) if log_tail else None
 
         def _bg() -> None:
             try:
@@ -637,6 +666,8 @@ def trigger_auto_upload(
                     note=note,
                     include_screenshot=include_screenshot,
                     screenshot_bytes=shot,
+                    log_file=log_file,
+                    log_tail=tail_copy,
                 )
             except Exception:  # noqa: BLE001
                 pass

@@ -741,21 +741,42 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
             return False
         return self.click(self.C_ANDROID_GRAPHICS_CONTINUE, interval=1.5)
 
-    def _is_in_game_exit_prompt(self) -> bool:
-        """区分「确认退出探索吗？」等游戏内退出确认框与「退出游戏」SDK 确认框。"""
+    def _read_exit_prompt_text(self) -> str | None:
         image = getattr(self.device, 'image', None)
         if image is None or not hasattr(image, 'shape'):
-            return False
+            return None
         try:
             lines = self.O_ANDROID_EXIT_PROMPT.detect_and_ocr(image, logDisplay=False)
         except Exception:  # noqa: BLE001
+            return None
+        if not lines:
+            return None
+        return "".join("".join(str(getattr(line, 'ocr_text', '')).split()) for line in lines)
+
+    def _is_false_positive_exit_prompt(self, text: str | None) -> bool:
+        """避免「首领退治」等含单字「退」的业务文案被模糊 OCR 误判成安卓退出确认框。"""
+        if not text:
             return False
-        text = "".join("".join(str(getattr(line, 'ocr_text', '')).split()) for line in (lines or ()))
+        if "退出" in text or "离开游戏" in text:
+            return False
+        return True
+
+    def _is_in_game_exit_prompt(self, text: str | None = None) -> bool:
+        """区分「确认退出探索吗？」等游戏内退出确认框与「退出游戏」SDK 确认框。"""
+        if text is None:
+            text = GameUi._read_exit_prompt_text(self) or ""
         if not text or "游戏" in text:
             return False
         return any(token in text for token in (
             "退出探索", "退出探", "退出副本", "退出战斗", "退出挑战", "退出结界", "退出当前",
         ))
+
+    def _is_collective_missions_modal(self, text: str | None) -> bool:
+        """识别阴阳寮「集体任务」弹窗（含「首领退治」「今日已完成」「双倍奖励」等特征）。"""
+        if not text:
+            return False
+        hits = sum(1 for tok in ("首领退治", "集体任务", "双倍奖励", "今日已完成", "今目已完成", "阴界之门", "进行中") if tok in text)
+        return hits >= 2
 
     def close_unknown_pages(self, skip_first_screenshot: bool = True) -> bool:
         """尝试关闭未知页面。
@@ -777,20 +798,30 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
         # Android Back at the courtyard opens the SDK exit dialog. Guard it before generic closers.
         # 但游戏内二级界面（如探索章节）按返回会弹出「确认退出探索吗？」，必须点「确认」才能退回，
         # 绝不能误判成退出游戏而狂点「取消」陷入死循环。
+        # 实测 2026-11-28：集体任务里的「首领退治」曾被模糊 OCR 命中 keyword="退出"，
+        # 必须二次校验文本确实含「退出」/「离开游戏」；若是集体任务弹窗直接点右上角 X 关闭。
         if not self.device.is_desktop and self.ocr_appear(self.O_ANDROID_EXIT_PROMPT):
-            if self._is_in_game_exit_prompt():
-                if not self.ocr_appear_click(self.O_IN_GAME_EXIT_CONFIRM, interval=1.5):
-                    return False
-                logger.info("Confirmed in-game exit prompt to leave sub-scene")
-                self._record_unknown_close_event("in_game_exit_confirm")
+            prompt_text = GameUi._read_exit_prompt_text(self)
+            if GameUi._is_collective_missions_modal(self, prompt_text):
+                logger.info("Detected collective missions modal; tapping top-right close X (1166, 121)")
+                self.device.click(1166, 121, control_name="UI_COLLECTIVE_MODAL_CLOSE")
+                self._record_unknown_close_event("collective_modal_close")
                 time.sleep(0.8)
                 return True
-            if not self.ocr_appear_click(self.O_ANDROID_EXIT_CANCEL, interval=1.5):
-                return False
-            logger.info("Cancelled Android game exit confirmation")
-            self._record_unknown_close_event("android_exit_cancel")
-            time.sleep(0.8)
-            return True
+            if not GameUi._is_false_positive_exit_prompt(self, prompt_text):
+                if GameUi._is_in_game_exit_prompt(self, prompt_text):
+                    if not self.ocr_appear_click(self.O_IN_GAME_EXIT_CONFIRM, interval=1.5):
+                        return False
+                    logger.info("Confirmed in-game exit prompt to leave sub-scene")
+                    self._record_unknown_close_event("in_game_exit_confirm")
+                    time.sleep(0.8)
+                    return True
+                if not self.ocr_appear_click(self.O_ANDROID_EXIT_CANCEL, interval=1.5):
+                    return False
+                logger.info("Cancelled Android game exit confirmation")
+                self._record_unknown_close_event("android_exit_cancel")
+                time.sleep(0.8)
+                return True
 
         if not self.device.is_desktop and self._close_android_graphics_notice():
             logger.info("Dismissed Android graphics settings notice")

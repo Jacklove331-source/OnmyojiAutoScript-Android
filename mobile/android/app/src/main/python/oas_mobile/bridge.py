@@ -415,10 +415,17 @@ def display_ensure_app(package: str, width: int = 1280, height: int = 720) -> in
 
 
 def game_running(package: str | None = None) -> bool:
-    """目标游戏进程是否在跑（`pidof`，兼容 Kotlin getOutput() 及 ps 兜底）。"""
+    """目标游戏进程是否在跑（`pidof`，兼容 Kotlin getOutput()、ps 及虚拟屏在屏兜底）。"""
+    package = package or target_package()
+    try:
+        if vdstream_running():
+            info = vdstream_info()
+            if info.get("target_on_display") is True and str(info.get("target_package") or "") == package:
+                return True
+    except Exception:  # noqa: BLE001
+        pass
     if _SHIZUKU is None:
         return False
-    package = package or target_package()
     try:
         result = _SHIZUKU.exec(f"pidof {package}", 5000)
         if _shell_output(result).strip():

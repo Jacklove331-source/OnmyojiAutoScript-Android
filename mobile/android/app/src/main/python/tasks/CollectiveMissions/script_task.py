@@ -225,7 +225,15 @@ class ScriptTask(GameUi, CollectiveMissionsAssets):
         if max_number <= 30:
             logger.info('The number of all matter is less than 30')
             logger.info('Please check your game resolution')
-            raise RequestHumanTakeover
+            # 抛异常前先尝试关闭二级提交弹窗与集体任务弹窗，避免残留弹窗挡住后续其他任务。
+            try:
+                self.device.click(1166, 121, control_name='CM_CLOSE_DONATE_MODAL')
+                time.sleep(0.8)
+                self.device.click(1166, 121, control_name='CM_CLOSE_LIST_MODAL')
+                time.sleep(0.6)
+            except Exception:  # noqa: BLE001
+                pass
+            raise RequestHumanTakeover(f'高级觉醒材料均不足30个（最多{max_number}个），请补充材料或切换任务')
 
         match_swipe = {
             0: self.S_CM_MATTER_1,

@@ -83,6 +83,49 @@ class WantedPanelAndBridgeTests(unittest.TestCase):
         self.assertEqual(shell_cmds, ["am force-stop com.netease.onmyoji"])
         stop_vd.assert_called_once()
 
+    def test_game_running_uses_vdstream_target_on_display_fallback(self) -> None:
+        with (
+            mock.patch.object(bridge, "_SHIZUKU", None),
+            mock.patch.object(bridge, "vdstream_running", return_value=True),
+            mock.patch.object(
+                bridge,
+                "vdstream_info",
+                return_value={"target_on_display": True, "target_package": "com.netease.onmyoji"},
+            ),
+        ):
+            self.assertTrue(bridge.game_running("com.netease.onmyoji"))
+
+    def test_collective_modal_is_not_misidentified_as_android_exit_prompt(self) -> None:
+        from tasks.GameUi.navigator import GameUi
+
+        nav = object.__new__(GameUi)
+        text = "战、阴界之门、道馆、狭间暗域、首领退治、宴会今日已完成0次进行中"
+        self.assertTrue(nav._is_false_positive_exit_prompt(text))
+        self.assertTrue(nav._is_collective_missions_modal(text))
+        self.assertFalse(nav._is_false_positive_exit_prompt("确认退出游戏吗？"))
+        self.assertFalse(nav._is_collective_missions_modal("确认退出游戏吗？"))
+
+    def test_device_auto_recovers_background_display_when_shizuku_alive(self) -> None:
+        from module.device.device import Device
+
+        dev = object.__new__(Device)
+        dev._target_package = "com.netease.onmyoji"
+        dev._display_id = -1
+        dev._native_frame_id = 99
+        dev._last_vd_recover_at = 0.0
+
+        with (
+            mock.patch("module.device.device.bridge.shizuku_available", return_value=True),
+            mock.patch("module.device.device.bridge.vdstream_running", side_effect=[False, True]),
+            mock.patch("module.device.device.bridge.vdstream_start", return_value=True) as start_vd,
+            mock.patch("module.device.device.bridge.display_ensure_app", return_value=31),
+        ):
+            disp = dev._try_recover_background_display()
+        self.assertEqual(disp, 31)
+        self.assertEqual(dev._display_id, 31)
+        self.assertEqual(dev._native_frame_id, -1)
+        start_vd.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()
