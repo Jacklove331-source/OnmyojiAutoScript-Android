@@ -14,7 +14,7 @@
     "file_name": "OASX-Mobile-0.3.5-b83-arm64-v8a.apk",
     "size_bytes": 156630318,
     "sha256": "0bd09f56ea026ef4a771469b5ea996b33ddee8b85cc13c1ea2488ef2bd900105",
-    "download_url": "https://github.com/Jacklove331-source/OnmyojiAutoScript-All/releases/download/v0.3.5-b83/OASX-Mobile-0.3.5-b83-arm64-v8a.apk",
+    "download_url": "https://github.com/Jacklove331-source/OnmyojiAutoScript-Android/releases/download/v0.3.5-b83/OASX-Mobile-0.3.5-b83-arm64-v8a.apk",
     "note": "修复点开始托管因残留过温/手动暂停卡死不启动游戏；修复Shizuku未启动推迟30分钟问题，打开Shizuku后自动拉起游戏；庭院首页新增醒目状态提示与一键恢复/打开Shizuku",
     "updated_at": "2026-11-26T19:43:20"
   }

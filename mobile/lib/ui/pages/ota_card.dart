@@ -27,7 +27,7 @@ const _OtaPreset _kGitHubPreset = _OtaPreset(
   key: 'github',
   label: 'GitHub',
   baseUrl: 'https://github.com',
-  repo: 'Jacklove331-source/OnmyojiAutoScript-All',
+  repo: 'Jacklove331-source/OnmyojiAutoScript-Android',
 );
 
 const _OtaPreset _kGitCodePreset = _OtaPreset(

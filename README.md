@@ -4,13 +4,15 @@
 
 ---
 
+# OnmyojiAutoScript-安卓端
+
 ![OASX Mobile 手机端独立托管版](docs/assets/banner.svg)
 
 > 一个专为 **Android 手机本地独立运行** 打造的阴阳师自动化托管工程（`mobile/`）。  
 > 核心目标很简单：**不连电脑、无需 Root、不抢手机主屏，在后台独立虚拟屏里把日常与周常稳稳跑完。**
 
 - **最新版手机端 APK 下载（`v0.3.5-b83`）**：
-  - **GitHub Releases**：[前往下载 v0.3.5-b83](https://github.com/Jacklove331-source/OnmyojiAutoScript-All/releases/tag/v0.3.5-b83)（含真机 `arm64-v8a` 与 `x86_64` 双架构安装包）
+  - **GitHub Releases**：[前往下载 v0.3.5-b83](https://github.com/Jacklove331-source/OnmyojiAutoScript-Android/releases/tag/v0.3.5-b83)（含真机 `arm64-v8a` 与 `x86_64` 双架构安装包）
   - **GitCode 国内极速镜像**：[前往下载 v0.3.5-b83](https://gitcode.com/wrsndm1/oas-private/releases/tag/v0.3.5-b83)
   - App 内首页「在线更新」支持一键切换 **GitHub / GitCode（国内公开源）**，均**无需令牌**，支持自动检测更新、Python 脚本热更新与 APK 一键自更新。
 - **开源协议**：[GNU General Public License v3.0](LICENSE)
@@ -88,7 +90,7 @@ flowchart LR
 <summary><b>方式 A：直接安装手机端 APK（推荐）</b></summary>
 
 1. 准备一部 Android 11+ 的 64 位安卓手机，安装并激活 [Shizuku](https://shizuku.rikka.app/)（系统无线调试即可启动，无需 Root）。
-2. 前往 [GitHub Releases](https://github.com/Jacklove331-source/OnmyojiAutoScript-All/releases) 或 [GitCode Releases](https://gitcode.com/wrsndm1/oas-private/releases) 下载 `OASX-Mobile-*-arm64-v8a.apk` 并安装。
+2. 前往 [GitHub Releases](https://github.com/Jacklove331-source/OnmyojiAutoScript-Android/releases) 或 [GitCode Releases](https://gitcode.com/wrsndm1/oas-private/releases) 下载 `OASX-Mobile-*-arm64-v8a.apk` 并安装。
 3. 打开 **OASX Mobile**，授予 Shizuku 与通知权限。
 4. **强烈建议**：前往手机 **设置 → 电池 → 后台耗电管理**，将 **OASX Mobile** 与 **阴阳师** 设为「允许后台高耗电 / 无限制」，避免锁屏或切后台时被系统冻结。
 5. 在「绘卷」页勾选需要的日常/周常任务并配好角色参数，回到「庭院」点一下 **开始托管** 即可；随时可在「监控」页查看后台虚拟屏画面与实时日志。

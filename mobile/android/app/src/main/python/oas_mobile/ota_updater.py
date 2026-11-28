@@ -48,7 +48,7 @@ __all__ = [
 # 常量
 # --------------------------------------------------------------------------- #
 
-DEFAULT_REPO = "Jacklove331-source/OnmyojiAutoScript-All"
+DEFAULT_REPO = "Jacklove331-source/OnmyojiAutoScript-Android"
 DEFAULT_BRANCH = "main"
 DEFAULT_BASE_URL = "https://github.com"
 MANIFEST_PATH = "datapack/manifest.json"
