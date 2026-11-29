@@ -77,7 +77,11 @@ class TaskAdapter:
             self.task.device.click(x, y, control_check=False)
 
     def back(self) -> None:
-        self.task.device.adb_shell(['input', 'keyevent', '4'])
+        press_back = getattr(self.task.device, 'press_back', None)
+        if callable(press_back):
+            press_back()
+        else:
+            self.task.device.adb_shell(['input', 'keyevent', '4'])
 
     def sleep(self, seconds: float) -> None:
         time.sleep(max(0.0, float(seconds)))

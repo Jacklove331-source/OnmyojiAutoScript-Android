@@ -778,11 +778,12 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
         hits = sum(1 for tok in ("首领退治", "集体任务", "双倍奖励", "今日已完成", "今目已完成", "阴界之门", "进行中") if tok in text)
         return hits >= 2
 
-    def close_unknown_pages(self, skip_first_screenshot: bool = True) -> bool:
+    def close_unknown_pages(self, skip_first_screenshot: bool = True, allow_ai: bool = True) -> bool:
         """尝试关闭未知页面。
 
         Args:
             skip_first_screenshot: 是否复用当前截图。
+            allow_ai: 是否允许复用已验证的 AI 模板；AI 接管期间应关闭以避免递归。
 
         Returns:
             是否成功触发某个关闭动作。
@@ -840,6 +841,11 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
                 self._record_unknown_close_event(f"{action_name}")
                 # 关掉未知界面后等待页面变化, 防止多次识别到未知界面
                 time.sleep(random.randrange(8, 16, 1) / 10)
+                return True
+        learned_template = getattr(self, 'ai_try_learned_template', None)
+        if allow_ai and not getattr(self, '_ai_busy', False) and callable(learned_template):
+            if learned_template():
+                self._record_unknown_close_event('ai_learned_template')
                 return True
         # 兜底：庭院功能面板等弹窗所有模板关闭动作都匹配不到，只有 Android 返回键能关。
         # 若上一步刚取消过「退出游戏」弹窗，严禁立刻再次按返回键（否则会无限循环反复弹退出框）。
@@ -932,11 +938,29 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
         logger.hr(f"UI goto {destination}")
         start_time = time.time()
         progress_timer = Timer(timeout).start()
+        # 关闭按钮/返回键执行成功不代表页面已恢复；未知页等待不能因此无限续期。
+        unknown_timer = Timer(timeout).start()
+        ai_recovery_attempted = False
         last_progress_signature: tuple[str, str] | None = None
         last_detected_page_key: str | None = None
         repeated_failure_transition_key: str | None = None
         repeated_failure_count = 0
         last_repeated_failure_close_result: str | None = None
+
+        def try_ai_recovery() -> bool:
+            nonlocal ai_recovery_attempted
+            recover = getattr(self, 'ai_recover_unknown_page', None)
+            if ai_recovery_attempted or getattr(self, '_ai_busy', False) or not callable(recover):
+                return False
+            ai_recovery_attempted = True
+            try:
+                if recover():
+                    progress_timer.reset()
+                    unknown_timer.reset()
+                    return True
+            except Exception as error:  # noqa: BLE001
+                logger.warning(f'[AI] Navigation recovery failed: {type(error).__name__}')
+            return False
 
         def reset_repeated_transition_failures() -> None:
             nonlocal repeated_failure_transition_key, repeated_failure_count
@@ -948,12 +972,10 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
             skip_first_screenshot = False
 
             if current is None:
-                if self.close_unknown_pages(skip_first_screenshot=False):
-                    progress_timer.reset()
-                    last_progress_signature = ("close_unknown", destination.key)
-                    last_detected_page_key = None
-                    reset_repeated_transition_failures()
-                elif progress_timer.reached():
+                close_success = self.close_unknown_pages(skip_first_screenshot=False)
+                if unknown_timer.reached() or (not close_success and progress_timer.reached()):
+                    if try_ai_recovery():
+                        continue
                     self._log_navigation_timeout(
                         destination,
                         last_path_signature=last_progress_signature,
@@ -962,8 +984,14 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
                         last_repeated_failure_close_result=last_repeated_failure_close_result,
                     )
                     raise GamePageUnknownError(f"Cannot goto page[{destination}]")
+                if close_success:
+                    progress_timer.reset()
+                    last_progress_signature = ("close_unknown", destination.key)
+                    last_detected_page_key = None
+                    reset_repeated_transition_failures()
                 continue
 
+            unknown_timer.reset()
             if current.key != last_detected_page_key:
                 self._run_enter_success_hooks_if_needed(current)
                 progress_timer.reset()
@@ -982,6 +1010,8 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
                     reset_repeated_transition_failures()
                     continue
                 if progress_timer.reached():
+                    if try_ai_recovery():
+                        continue
                     self._log_navigation_timeout(
                         destination,
                         last_path_signature=last_progress_signature,
@@ -989,6 +1019,7 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
                         repeated_failure_count=repeated_failure_count,
                         last_repeated_failure_close_result=last_repeated_failure_close_result,
                     )
+                    raise GamePageUnknownError(f"Cannot goto page[{destination}]")
                 continue
 
             path_signature = (current.key, " -> ".join(transition.key for transition in path))
@@ -1024,6 +1055,8 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
                 # _execute_transition 的到达等待已对目标页完成两帧确认，直接收尾返回，避免回环重复确认。
                 return self._finalize_arrival(destination, confirm_wait, start_time)
             if progress_timer.reached():
+                if try_ai_recovery():
+                    continue
                 self._log_navigation_timeout(
                     destination,
                     last_path_signature=last_progress_signature,

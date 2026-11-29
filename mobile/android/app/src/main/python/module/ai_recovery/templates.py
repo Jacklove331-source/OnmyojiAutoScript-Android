@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import shutil
 import time
 from dataclasses import dataclass, field
@@ -74,7 +75,15 @@ class TemplateLibrary:
         self.cfg = cfg.templates
         self.config_name = config_name
         base = Path(self.cfg.dir)
-        self.root = Path(root) if root else (base if base.is_absolute() else ROOT / base)
+        ai_log_dir = os.environ.get('OAS_AI_LOG_DIR')
+        if root is not None:
+            self.root = Path(root)
+        elif base.is_absolute():
+            self.root = base
+        elif ai_log_dir:
+            self.root = Path(ai_log_dir) / 'templates'
+        else:
+            self.root = ROOT / base
 
     # ---------- 查询 ----------
 

@@ -1,12 +1,12 @@
 {
-  "version": "2026.11.29.072839",
+  "version": "2026.11.29.075116",
   "source": "mobile",
-  "note": "热更修复: 修复集体任务「首领退治」误判退出弹窗致连环卡死；修复结界红点失配；集体任务缺材料前自动关弹窗；虚拟屏中途断流自动重建；诊断日志精准绑定失败任务",
-  "updated_at": "2026-11-29T07:28:39",
+  "note": "修复安卓 AI 修复未触发与历史始终为 0：统一证据/知识库/预算/模板可写目录，绑定卡死回调，导航超时接入 AI 并限制返回键空转，AI 返回键定向虚拟屏；兼容 Android 仓库改名。热更后请划掉后台并重启 OASX。",
+  "updated_at": "2026-11-29T07:51:16",
   "file": "datapack/oas-patch.zip",
-  "size_bytes": 26544287,
-  "file_count": 3579,
-  "sha256": "47eff3692a85363362d3671a18393e3a9acca2a300918d2293860a7fac3ae9bc",
+  "size_bytes": 26526713,
+  "file_count": 3578,
+  "sha256": "4b6aa5ba92d78714c38d0dd6b1c73d5d0d2a2096eb4d51e0da4d44b0a81db0bd",
   "apk": {
     "version_name": "0.3.5",
     "build_number": 83,

@@ -52,6 +52,9 @@ def prepare_workspace() -> str:
     oas_dir = os.path.join(str(application.getFilesDir().getAbsolutePath()), 'oas')
     for sub in ('config', 'log', 'screenshot'):
         os.makedirs(os.path.join(oas_dir, sub), exist_ok=True)
+    ai_log_dir = os.path.join(oas_dir, 'log', 'ai_recovery')
+    os.makedirs(ai_log_dir, exist_ok=True)
+    os.environ['OAS_AI_LOG_DIR'] = ai_log_dir
     if os.getcwd() != oas_dir:
         os.chdir(oas_dir)
     with _LOCK:

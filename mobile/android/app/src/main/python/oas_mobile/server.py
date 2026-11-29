@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import threading
 import time
@@ -1756,6 +1757,9 @@ def start(port: int = DEFAULT_PORT) -> str:
     """Bind before reporting success; repeated Activity creation reuses the service."""
     global _HTTPD, _SERVER_THREAD
     logging.basicConfig(level=logging.INFO)
+    ai_log_dir = os.path.join(_workspace(), 'log', 'ai_recovery')
+    os.makedirs(ai_log_dir, exist_ok=True)
+    os.environ['OAS_AI_LOG_DIR'] = ai_log_dir
     try:
         from . import ota_updater
         ota_updater.activate_overlay(_workspace(), reload_modules=False)

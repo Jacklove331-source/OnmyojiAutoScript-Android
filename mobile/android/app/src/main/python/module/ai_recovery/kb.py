@@ -93,9 +93,16 @@ class KnowledgeBase:
     def __init__(self, cfg, config_name: str = 'oas', path: Path | None = None, clock=None):
         self.cfg = cfg.knowledge
         self.config_name = config_name
-        root = Path(os.environ.get('OAS_AI_LOG_DIR') or (ROOT / 'log' / 'ai_recovery'))
-        self.path = Path(path) if path else (ROOT / self.cfg.path if not Path(self.cfg.path).is_absolute()
-                                             else Path(self.cfg.path))
+        ai_log_dir = os.environ.get('OAS_AI_LOG_DIR')
+        base = Path(self.cfg.path)
+        if path is not None:
+            self.path = Path(path)
+        elif base.is_absolute():
+            self.path = base
+        elif ai_log_dir:
+            self.path = Path(ai_log_dir) / base.name
+        else:
+            self.path = ROOT / base
         self.seen_path = self.path.parent / f'seen_{config_name}.json'
         self.clock = clock or time.time
         self.entries: dict[str, KnowledgeEntry] = {}

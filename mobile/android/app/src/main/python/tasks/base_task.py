@@ -69,6 +69,8 @@ class BaseTask(AiRecoveryMixin, GlobalGameAssets, CostumeBase):
         self._boss_mark_flag = False
         # 安卓任务运行器读取：非空表示本次运行业务失败（即使以 TaskEnd 正常收尾）。
         self.mobile_failure_reason = ''
+        if self.device is not None:
+            self.device._ai_stuck_handler = self._ai_on_device_stuck
 
     def get_task_name(self) -> str:
         model_task_name = getattr(self.config.model, 'running_task', '')
