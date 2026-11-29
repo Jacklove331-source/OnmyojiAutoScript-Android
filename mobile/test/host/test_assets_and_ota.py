@@ -359,11 +359,34 @@ class TestOtaUpdater(unittest.TestCase):
 
         self.assertEqual(
             called[0][0],
-            "https://raw.githubusercontent.com/Jacklove331-source/OnmyojiAutoScript-All/main/datapack/manifest.json",
+            "https://raw.githubusercontent.com/Jacklove331-source/OnmyojiAutoScript-Android/main/datapack/manifest.json",
         )
         self.assertNotIn("PRIVATE-TOKEN", called[0][1])
         self.assertNotIn("Authorization", called[0][1])
         self.assertEqual(called[1][0], direct_url)
+
+    def test_renamed_gitcode_source_preserves_saved_settings(self):
+        with tempfile.TemporaryDirectory() as ws:
+            saved = ota_updater.save_config(ws, {
+                'base_url': 'https://gitcode.com', 'repo': 'wrsndm1/oas-private',
+                'branch': 'main', 'token': 'test-token-12345',
+            })
+            self.assertTrue(saved['ok'])
+            loaded = ota_updater.load_config(ws)
+            self.assertEqual(loaded['repo'], 'wrsndm1/OnmyojiAutoScript-Android')
+            self.assertEqual(loaded['token'], 'test-token-12345')
+            self.assertEqual(loaded['branch'], 'main')
+
+    def test_renamed_gitcode_download_uses_new_repository(self):
+        from unittest.mock import patch
+        cfg = {'base_url': 'https://gitcode.com', 'repo': 'wrsndm1/oas-private', 'branch': 'main'}
+        with patch.object(ota_updater, '_http_get', return_value=b'ok') as get:
+            self.assertEqual(ota_updater._download_bytes(cfg, 'datapack/manifest.json'), b'ok')
+        self.assertIn('/wrsndm1/OnmyojiAutoScript-Android/raw/', get.call_args.args[0])
+
+    def test_repository_rename_does_not_rewrite_custom_hosts(self):
+        self.assertEqual(ota_updater._canonical_repo('https://custom.example', 'wrsndm1/oas-private'),
+                         'wrsndm1/oas-private')
 
     def test_purge_task_modules_clears_parent_package_attr_for_asset_monitor(self):
         # 清理 oas_mobile.asset_monitor 时必须同步删除 oas_mobile 上的属性缓存

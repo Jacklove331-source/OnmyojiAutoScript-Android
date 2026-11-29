@@ -34,7 +34,7 @@ const _OtaPreset _kGitCodePreset = _OtaPreset(
   key: 'gitcode',
   label: 'GitCode（国内）',
   baseUrl: 'https://gitcode.com',
-  repo: 'wrsndm1/oas-private',
+  repo: 'wrsndm1/OnmyojiAutoScript-Android',
 );
 
 class OasOtaCard extends StatefulWidget {

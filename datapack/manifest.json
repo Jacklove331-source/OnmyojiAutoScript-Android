@@ -1,21 +1,21 @@
 {
-  "version": "2026.11.29.075116",
+  "version": "2026.11.29.083401",
   "source": "mobile",
-  "note": "修复安卓 AI 修复未触发与历史始终为 0：统一证据/知识库/预算/模板可写目录，绑定卡死回调，导航超时接入 AI 并限制返回键空转，AI 返回键定向虚拟屏；兼容 Android 仓库改名。热更后请划掉后台并重启 OASX。",
-  "updated_at": "2026-11-29T07:51:16",
+  "note": "GitCode 与 GitHub 安卓公开库统一名称和完整内容；兼容旧更新源地址；公开 APK 0.3.6+85，升级后请重启 OASX。",
+  "updated_at": "2026-11-29T08:34:01",
   "file": "datapack/oas-patch.zip",
-  "size_bytes": 26526713,
+  "size_bytes": 26527026,
   "file_count": 3578,
-  "sha256": "4b6aa5ba92d78714c38d0dd6b1c73d5d0d2a2096eb4d51e0da4d44b0a81db0bd",
+  "sha256": "8c95fcdc9ec83fd466e09b840090bfe3a74c9f0d0f83470f80cb89306e4f15aa",
   "apk": {
-    "version_name": "0.3.5",
-    "build_number": 83,
-    "tag": "v0.3.5-b83",
-    "file_name": "OASX-Mobile-0.3.5-b83-arm64-v8a.apk",
-    "size_bytes": 156630318,
-    "sha256": "0bd09f56ea026ef4a771469b5ea996b33ddee8b85cc13c1ea2488ef2bd900105",
-    "download_url": "https://github.com/Jacklove331-source/OnmyojiAutoScript-Android/releases/download/v0.3.5-b83/OASX-Mobile-0.3.5-b83-arm64-v8a.apk",
-    "note": "修复点开始托管因残留过温/手动暂停卡死不启动游戏；修复Shizuku未启动推迟30分钟问题，打开Shizuku后自动拉起游戏；庭院首页新增醒目状态提示与一键恢复/打开Shizuku",
-    "updated_at": "2026-11-26T19:43:20"
+    "version_name": "0.3.6",
+    "build_number": 85,
+    "tag": "v0.3.6-b85",
+    "file_name": "OASX-Mobile-0.3.6-b85-arm64-v8a.apk",
+    "sha256": "4e3476149f973ffe139c1593159f06693f0a8c3548b35aa9c5eebcb6e3378996",
+    "size_bytes": 156732730,
+    "download_url": "https://api.gitcode.com/api/v5/repos/wrsndm1/OnmyojiAutoScript-Android/releases/v0.3.6-b85/attach_files/OASX-Mobile-0.3.6-b85-arm64-v8a.apk/download",
+    "note": "双源统一仓库名、完整源码与发布产物；更新源兼容旧地址，包含 AI 修复触发链路修复。",
+    "updated_at": "2026-11-29T08:34:01"
   }
 }

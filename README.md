@@ -11,9 +11,9 @@
 > 一个专为 **Android 手机本地独立运行** 打造的阴阳师自动化托管工程（`mobile/`）。  
 > 核心目标很简单：**不连电脑、无需 Root、不抢手机主屏，在后台独立虚拟屏里把日常与周常稳稳跑完。**
 
-- **最新版手机端 APK 下载（`v0.3.5-b83`）**：
-  - **GitHub Releases**：[前往下载 v0.3.5-b83](https://github.com/Jacklove331-source/OnmyojiAutoScript-Android/releases/tag/v0.3.5-b83)（含真机 `arm64-v8a` 与 `x86_64` 双架构安装包）
-  - **GitCode 国内极速镜像**：[前往下载 v0.3.5-b83](https://gitcode.com/wrsndm1/oas-private/releases/tag/v0.3.5-b83)
+- **最新版手机端 APK 下载（`v0.3.6-b85`）**：
+  - **GitHub Releases**：[前往下载 v0.3.6-b85](https://github.com/Jacklove331-source/OnmyojiAutoScript-Android/releases/tag/v0.3.6-b85)（含真机 `arm64-v8a` 与 `x86_64` 双架构安装包）
+  - **GitCode 国内极速镜像**：[前往下载 v0.3.6-b85](https://gitcode.com/wrsndm1/OnmyojiAutoScript-Android/releases/tag/v0.3.6-b85)
   - App 内首页「在线更新」支持一键切换 **GitHub / GitCode（国内公开源）**，均**无需令牌**，支持自动检测更新、Python 脚本热更新与 APK 一键自更新。
 - **开源协议**：[GNU General Public License v3.0](LICENSE)
 
@@ -90,7 +90,7 @@ flowchart LR
 <summary><b>方式 A：直接安装手机端 APK（推荐）</b></summary>
 
 1. 准备一部 Android 11+ 的 64 位安卓手机，安装并激活 [Shizuku](https://shizuku.rikka.app/)（系统无线调试即可启动，无需 Root）。
-2. 前往 [GitHub Releases](https://github.com/Jacklove331-source/OnmyojiAutoScript-Android/releases) 或 [GitCode Releases](https://gitcode.com/wrsndm1/oas-private/releases) 下载 `OASX-Mobile-*-arm64-v8a.apk` 并安装。
+2. 前往 [GitHub Releases](https://github.com/Jacklove331-source/OnmyojiAutoScript-Android/releases) 或 [GitCode Releases](https://gitcode.com/wrsndm1/OnmyojiAutoScript-Android/releases) 下载 `OASX-Mobile-*-arm64-v8a.apk` 并安装。
 3. 打开 **OASX Mobile**，授予 Shizuku 与通知权限。
 4. **强烈建议**：前往手机 **设置 → 电池 → 后台耗电管理**，将 **OASX Mobile** 与 **阴阳师** 设为「允许后台高耗电 / 无限制」，避免锁屏或切后台时被系统冻结。
 5. 在「绘卷」页勾选需要的日常/周常任务并配好角色参数，回到「庭院」点一下 **开始托管** 即可；随时可在「监控」页查看后台虚拟屏画面与实时日志。
@@ -164,3 +164,12 @@ flutter test
 - 本仓库代码遵循 **GPL-3.0** 协议完全免费开源，仅用于技术研究、自动化测试与个人学习交流。
 - 严禁将本项目用于任何商业售卖行为；若你在任意第三方渠道付费购买了本软件，请立即申请退款。
 - 使用自动化工具可能存在一定账号风险，请使用者自行评估并承担相应后果。
+
+
+## GitHub / GitCode 同步约定
+
+两个公开库使用相同仓库名 `OnmyojiAutoScript-Android`，公开 `main` 的源码、README、热更 ZIP 与清单保持逐文件一致；发布相同版本的 arm64-v8a / x86_64 APK。
+
+维护者可从干净的公开源码检出运行 `python tools/sync_public_mirrors.py` 核验内容树；使用 `--publish` 将已提交的公开内容同步到两源。脚本保留两边现有历史，不强推。Release 附件需分别上传到两源，并核验 SHA256。
+
+旧版更新源配置会兼容映射到新仓库路径。升级后请划掉 OASX 后台并重新打开，使新版 Python 更新器生效。

@@ -359,6 +359,16 @@ def _http_get(url: str, headers: dict, timeout: int = 30) -> bytes:
     return bytes(data)
 
 
+def _canonical_repo(base_url: str, repo: str) -> str:
+    """Keep saved settings and older APK source presets working after repository renames."""
+    host = (urllib.parse.urlsplit(base_url).hostname or '').lower()
+    if host in {'gitcode.com', 'www.gitcode.com', 'api.gitcode.com'} and repo.lower() == 'wrsndm1/oas-private':
+        return 'wrsndm1/OnmyojiAutoScript-Android'
+    if host in {'github.com', 'www.github.com', 'raw.githubusercontent.com'} and repo.lower() == 'jacklove331-source/onmyojiautoscript-all':
+        return DEFAULT_REPO
+    return repo
+
+
 def _download_bytes(cfg: dict, file_path: str, timeout: int = 30) -> bytes:
     """从 GitHub 公开库、GitCode 仓库或直链 URL 下载文件原始字节。
 
@@ -372,6 +382,7 @@ def _download_bytes(cfg: dict, file_path: str, timeout: int = 30) -> bytes:
     repo = str(cfg.get("repo") or DEFAULT_REPO).strip() or DEFAULT_REPO
     branch = str(cfg.get("branch") or DEFAULT_BRANCH).strip() or DEFAULT_BRANCH
     base_url = str(cfg.get("base_url") or DEFAULT_BASE_URL).strip().rstrip("/") or DEFAULT_BASE_URL
+    repo = _canonical_repo(base_url, repo)
     token = str(cfg.get("token") or "")
 
     raw_target = str(file_path or "").strip()
@@ -503,6 +514,7 @@ def load_config(workspace: str) -> dict:
             if isinstance(token, str) and token.strip():
                 cfg["token"] = token.strip()
 
+        cfg['repo'] = _canonical_repo(cfg['base_url'], cfg['repo'])
         return cfg
 
 
@@ -546,6 +558,7 @@ def save_config(workspace: str, patch: dict) -> dict:
             cfg["base_url"] = base_url
             changed = True
 
+        cfg['repo'] = _canonical_repo(cfg['base_url'], cfg['repo'])
         clear_token = patch.get("clear_token")
         if clear_token is True or clear_token in ("1", "true", "True", 1):
             cfg["token"] = ""
