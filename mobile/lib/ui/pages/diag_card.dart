@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import '../widgets.dart';
 
-/// 个人专享云端诊断回传卡片（公开版 configured=false 时完全隐藏）。
+/// 云端诊断回传卡片（公开版 configured=false 时完全隐藏）。
 class OasDiagCard extends StatefulWidget {
   const OasDiagCard({
     super.key,
@@ -186,7 +186,7 @@ class _OasDiagCardState extends State<OasDiagCard> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Text(
-                      '个人检修 · 诊断回传',
+                      '云端诊断回传',
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w700,
@@ -197,10 +197,15 @@ class _OasDiagCardState extends State<OasDiagCard> {
                     Text(
                       shortTime.isNotEmpty
                           ? '${_autoUpload ? '异常自动上传' : '仅手动'} · 最近 $shortTime'
-                          : (_autoUpload ? '报错/掉线将自动传至私有库' : '随时可一键打包上传现场'),
+                          : (_autoUpload ? '任务报错 / 调度异常' : '随时可一键打包上传现场'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 11, color: p.inkDim),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '2-3天随机时间修复',
+                      style: TextStyle(fontSize: 11, color: p.gold),
                     ),
                   ],
                 ),
@@ -234,7 +239,7 @@ class _OasDiagCardState extends State<OasDiagCard> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Text(
-                      '个人专享 · 云端诊断回传',
+                      '云端诊断回传',
                       style: TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w700,
@@ -263,7 +268,7 @@ class _OasDiagCardState extends State<OasDiagCard> {
             children: <Widget>[
               Expanded(
                 child: Text(
-                  '任务报错 / 调度异常 / Shizuku 掉线时自动传',
+                  '任务报错 / 调度异常',
                   style: TextStyle(fontSize: 12, color: p.inkSoft),
                 ),
               ),
@@ -273,6 +278,10 @@ class _OasDiagCardState extends State<OasDiagCard> {
                 activeColor: p.jade,
               ),
             ],
+          ),
+          Text(
+            '2-3天随机时间修复',
+            style: TextStyle(fontSize: 12, color: p.gold),
           ),
           if (last != null) ...<Widget>[
             const SizedBox(height: 4),
