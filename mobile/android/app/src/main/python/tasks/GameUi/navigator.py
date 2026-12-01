@@ -51,6 +51,14 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
         roi=(280, 350, 720, 180), area=(280, 350, 720, 180),
         mode="Full", method="Default", keyword="确认", name="in_game_exit_confirm",
     )
+    O_IN_GAME_EXIT_OK = RuleOcr(
+        roi=(280, 350, 720, 180), area=(280, 350, 720, 180),
+        mode="Full", method="Default", keyword="确定", name="in_game_exit_ok",
+    )
+    O_AP_SUPPLY_TITLE = RuleOcr(
+        roi=(360, 50, 560, 110), area=(360, 50, 560, 110),
+        mode="Single", method="Default", keyword="", name="ap_supply_title",
+    )
 
     O_ANDROID_GRAPHICS_CONTINUE = RuleOcr(
         roi=(532, 459, 211, 38), area=(532, 459, 211, 38),
@@ -811,7 +819,10 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
                 return True
             if not GameUi._is_false_positive_exit_prompt(self, prompt_text):
                 if GameUi._is_in_game_exit_prompt(self, prompt_text):
-                    if not self.ocr_appear_click(self.O_IN_GAME_EXIT_CONFIRM, interval=1.5):
+                    clicked = self.ocr_appear_click(self.O_IN_GAME_EXIT_CONFIRM, interval=1.5)
+                    if not clicked:
+                        clicked = self.ocr_appear_click(self.O_IN_GAME_EXIT_OK, interval=1.5)
+                    if not clicked:
                         return False
                     logger.info("Confirmed in-game exit prompt to leave sub-scene")
                     self._record_unknown_close_event("in_game_exit_confirm")
@@ -821,6 +832,19 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
                     return False
                 logger.info("Cancelled Android game exit confirmation")
                 self._record_unknown_close_event("android_exit_cancel")
+                time.sleep(0.8)
+                return True
+
+        # 实测 2026-11-30：刷本缺体力弹出「体力补给推荐」时点右上角 X 关闭，绝不碰勾玉购买按钮。
+        if not self.device.is_desktop and getattr(self.device, 'image', None) is not None and hasattr(self.device.image, 'shape'):
+            try:
+                ap_title = str(self.O_AP_SUPPLY_TITLE.ocr(self.device.image) or "")
+            except Exception:  # noqa: BLE001
+                ap_title = ""
+            if "体力补给" in ap_title or "补给推荐" in ap_title:
+                logger.info("Detected AP supply recommendation modal; tapping top-right close X (1188, 82)")
+                self.device.click(1188, 82, control_name="UI_AP_SUPPLY_CLOSE")
+                self._record_unknown_close_event("ap_supply_close")
                 time.sleep(0.8)
                 return True
 

@@ -279,9 +279,26 @@ def _saved_server_visible(results, frame, fallback_timeout: float) -> bool:
         return True
     if fallback_timeout <= 0:
         return False
-    cropped = _ocr_with_timeout(frame[top:bottom, left:right], timeout=fallback_timeout)
+    roi = frame[top:bottom, left:right]
+    cropped = _ocr_with_timeout(roi, timeout=fallback_timeout)
     labels = sorted((_box_center(item.box)[0], item.ocr_text) for item in cropped)
-    return _server_label_selected("".join(label for _, label in labels))
+    if _server_label_selected("".join(label for _, label in labels)):
+        return True
+    # 实测 2026-11-30：亮粉白开屏底图会把浅金色区服名淹没，做 CLAHE 对比度增强 + 2x 放大复读。
+    try:
+        import cv2
+        if roi is not None and getattr(roi, "size", 0) > 0:
+            gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY) if roi.ndim == 3 else roi
+            clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(4, 4)).apply(gray)
+            up = cv2.resize(clahe, None, fx=2.0, fy=2.0, interpolation=cv2.INTER_CUBIC)
+            enhanced = cv2.cvtColor(up, cv2.COLOR_GRAY2BGR)
+            cropped2 = _ocr_with_timeout(enhanced, timeout=min(2.0, fallback_timeout))
+            labels2 = sorted((_box_center(item.box)[0], item.ocr_text) for item in cropped2)
+            if _server_label_selected("".join(label for _, label in labels2)):
+                return True
+    except Exception:  # noqa: BLE001
+        pass
+    return False
 
 
 def _entry_point(png, frame, results):
@@ -386,6 +403,7 @@ def ensure_logged_in(display: int, timeout: float = LOGIN_TIMEOUT, *, character:
     stall_taps = client_restarts = stall_logs = modal_cancels = 0
     capture_failures = capture_rebuilds = 0
     login_started_at = time.monotonic()
+    title_enter_seen_since = None
     while time.monotonic() < deadline:
         checkpoint()
         try:
@@ -510,11 +528,18 @@ def ensure_logged_in(display: int, timeout: float = LOGIN_TIMEOUT, *, character:
         if has_enter_text:
             # 标题页的「进入游戏」是花体大字（实测偶发被 OCR 读成「进入游线」），模板（I_LOGIN_8）
             # 也会随新版本开屏底图漂移；只要 OCR 认出「进入游*」且存档区服名已核验，
-            # 即使模板没命中也能正常推进：
-            # - 若配置了指定角色且尚未选角（not character_selected）：先点「切换」打开选角器；
-            # - 若已确认角色（character_selected）：直接点「进入游戏」文本框中心。
+            # 即使模板没命中也能正常推进；
+            # 实测 2026-11-30：亮粉白开屏底图下区服名偶发完全被花瓣淹没，若同时稳定识别到
+            # 「进入游戏」+「切换」且持续 >= 18s（排除首帧加载抖动），放行进入/切角。
             verified = _saved_server_visible(
                 results, view, min(3.0, max(0.0, deadline - time.monotonic())))
+            has_switch_btn = "切换" in texts
+            if not verified and has_switch_btn:
+                if title_enter_seen_since is None:
+                    title_enter_seen_since = time.monotonic()
+                elif time.monotonic() - title_enter_seen_since >= 18.0:
+                    logger.info("[mobile] 进入游戏+切换 stably visible for >=18s; treating saved server as ready")
+                    verified = True
             if not verified:
                 logger.info("[mobile] 进入游戏 visible but the saved server is not verified yet")
             elif not character_selected:
@@ -603,6 +628,29 @@ def ensure_logged_in(display: int, timeout: float = LOGIN_TIMEOUT, *, character:
             if home.get("ok") and home.get("score", 0) >= 0.80:
                 logger.info(f"[mobile] home detected (score={home['score']})")
                 return character_selected
+            if "退出战斗" in texts:
+                # 实测 2026-11-30：上一任务战斗卡死遗留退出战斗确认框（取消 / 确定），点「确定」退出残局。
+                ok_pt = None
+                for item in results:
+                    cleaned = "".join(item.ocr_text.split())
+                    if cleaned in ("确定", "确认") or "确定" in cleaned:
+                        ok_pt = _box_center(item.box)
+                        break
+                if ok_pt is not None:
+                    checkpoint()
+                    x, y = _display_point(ok_pt, frame)
+                    logger.info(f"[mobile] confirm exit stale battle dialog at {x},{y}")
+                    bridge.display_tap(display, x, y)
+                    time.sleep(2.0)
+                    continue
+            if "自动" in texts and any(tok in texts for tok in ("妖术", "普攻")) and character_selected:
+                # 实测 2026-11-30：上一任务战斗卡死停在战斗画面，尝试点左上角退出战斗按钮离场。
+                checkpoint()
+                x, y = _display_point((42, 42), frame)
+                logger.info(f"[mobile] detected stale battle screen during login; tap battle exit at {x},{y}")
+                bridge.display_tap(display, x, y)
+                time.sleep(2.0)
+                continue
             if "悬赏封印" in texts and any(tok in texts for tok in ("一键追踪", "下次刷新", "邀请好友")):
                 # 实测 2026-11-27：若上一流程误停在庭院悬赏封印弹窗，右上角 X 关闭即可回庭院。
                 checkpoint()

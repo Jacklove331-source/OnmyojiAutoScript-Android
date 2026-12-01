@@ -126,6 +126,38 @@ class WantedPanelAndBridgeTests(unittest.TestCase):
         self.assertEqual(dev._native_frame_id, -1)
         start_vd.assert_called_once()
 
+    def test_evozone_and_collective_imports_and_ap_supply_close(self) -> None:
+        import numpy as np
+        from tasks.EvoZone import script_task as evozone_mod
+        from tasks.CollectiveMissions import script_task as cm_mod
+        from tasks.KekkaiUtilize import script_task as ku_mod
+        from tasks.GameUi.navigator import GameUi
+
+        self.assertTrue(hasattr(evozone_mod, "Timer"))
+        self.assertTrue(hasattr(cm_mod, "ScriptTask"))
+        self.assertTrue(hasattr(ku_mod, "ScriptTask"))
+        self.assertTrue(hasattr(GameUi, "O_IN_GAME_EXIT_OK"))
+        self.assertTrue(hasattr(GameUi, "O_AP_SUPPLY_TITLE"))
+
+        # 验证 navigator.close_unknown_pages 识别「体力补给推荐」时点右上角 X (1188, 82) 且绝不点勾玉购买
+        clicks: list[tuple[int, int]] = []
+        nav = object.__new__(GameUi)
+        nav.device = mock.Mock()
+        nav.device.is_desktop = False
+        nav.device.image = np.zeros((720, 1280, 3), dtype=np.uint8)
+        nav.device.app_lost_login.return_value = False
+        nav.device.click.side_effect = lambda x, y, **kw: clicks.append((x, y))
+        nav.maybe_screenshot = mock.Mock()
+        nav.ocr_appear = mock.Mock(return_value=False)
+        nav._record_unknown_close_event = mock.Mock()
+        with (
+            mock.patch.object(GameUi.O_AP_SUPPLY_TITLE, "ocr", return_value="体力补给推荐"),
+            mock.patch("tasks.GameUi.navigator.time.sleep"),
+        ):
+            ok = GameUi.close_unknown_pages(nav, skip_first_screenshot=True)
+        self.assertTrue(ok)
+        self.assertEqual(clicks, [(1188, 82)])
+
 
 if __name__ == "__main__":
     unittest.main()

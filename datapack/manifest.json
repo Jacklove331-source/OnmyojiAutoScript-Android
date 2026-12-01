@@ -1,12 +1,12 @@
 {
-  "version": "2026.11.29.083401",
+  "version": "2026.12.01.204747",
   "source": "mobile",
-  "note": "GitCode 与 GitHub 安卓公开库统一名称和完整内容；兼容旧更新源地址；公开 APK 0.3.6+85，升级后请重启 OASX。",
-  "updated_at": "2026-11-29T08:34:01",
+  "note": "热更修复: 觉醒缺体力自动关闭体力补给推荐弹窗(不花勾玉)并结束；集体任务无双倍奖励防死等；结界误退回寮大厅自动重进；亮底图标题页免卡登录；残留战斗与退出战斗确定框自动离场",
+  "updated_at": "2026-12-01T20:47:47",
   "file": "datapack/oas-patch.zip",
-  "size_bytes": 26527026,
-  "file_count": 3578,
-  "sha256": "8c95fcdc9ec83fd466e09b840090bfe3a74c9f0d0f83470f80cb89306e4f15aa",
+  "size_bytes": 26547310,
+  "file_count": 3579,
+  "sha256": "b4d7c9a01558e2f380be86374453062f739356a079c4c67aa11d3acaaa642d47",
   "apk": {
     "version_name": "0.3.6",
     "build_number": 85,

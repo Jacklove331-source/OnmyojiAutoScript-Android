@@ -3,6 +3,7 @@
 # github https://github.com/runhey
 from time import sleep
 from datetime import time, datetime, timedelta
+from module.base.timer import Timer
 
 from tasks.Component.GeneralBattle.general_battle import GeneralBattle
 from tasks.Component.GeneralInvite.general_invite import GeneralInvite
@@ -279,15 +280,43 @@ class ScriptTask(GeneralBattle, GeneralInvite, GeneralBuff, GeneralRoom, GameUi,
                 self.screenshot()
             return self.appear(self.I_EVOZONE_FIRE)
 
+        ap_supply_check = Timer(6).start()
+        out_of_ap = False
+
         while 1:
             self.screenshot()
 
             # 检查猫咪奖励
             if self.appear_then_click(self.I_PET_PRESENT, action=self.C_WIN_3, interval=1):
+                ap_supply_check.reset()
                 continue
 
             if not is_in_evozone():
+                # 实测 2026-11-30：体力耗尽点击挑战会弹出「体力补给推荐」（60 勾玉买体力），
+                # 绝不购买，点右上角 X (1188, 82) 关闭并体面结束本次觉醒任务。
+                if ap_supply_check.reached():
+                    ap_supply_check.reset()
+                    try:
+                        from module.atom.ocr import RuleOcr
+                        ap_ocr = RuleOcr(
+                            roi=(360, 50, 560, 110),
+                            area=(360, 50, 560, 110),
+                            mode="Single",
+                            method="Default",
+                            keyword="",
+                            name="evozone_ap_supply",
+                        )
+                        title_txt = str(ap_ocr.ocr(self.device.image) or "")
+                    except Exception:  # noqa: BLE001
+                        title_txt = ""
+                    if "体力补给" in title_txt or "补给推荐" in title_txt:
+                        logger.warning('体力不足弹出「体力补给推荐」，关闭弹窗（不购买）并结束觉醒副本')
+                        self.device.click(1188, 82, control_name='EVOZONE_CLOSE_AP_SUPPLY')
+                        sleep(0.8)
+                        out_of_ap = True
+                        break
                 continue
+            ap_supply_check.reset()
 
             if self.current_count >= self.limit_count:
                 logger.info('EvoZone count limit out')
@@ -297,14 +326,39 @@ class ScriptTask(GeneralBattle, GeneralInvite, GeneralBuff, GeneralRoom, GameUi,
                 break
 
             # 点击挑战
+            fire_timer = Timer(12).start()
             while 1:
                 self.screenshot()
                 if self.appear_then_click(self.I_EVOZONE_FIRE, interval=1):
                     pass
 
                 if not self.appear(self.I_EVOZONE_FIRE):
+                    # 若点击挑战后立即弹出「体力补给推荐」而非进入战斗，直接跳回外层关闭弹窗结束任务
+                    try:
+                        from module.atom.ocr import RuleOcr
+                        ap_ocr = RuleOcr(
+                            roi=(360, 50, 560, 110),
+                            area=(360, 50, 560, 110),
+                            mode="Single",
+                            method="Default",
+                            keyword="",
+                            name="evozone_ap_supply",
+                        )
+                        title_txt = str(ap_ocr.ocr(self.device.image) or "")
+                    except Exception:  # noqa: BLE001
+                        title_txt = ""
+                    if "体力补给" in title_txt or "补给推荐" in title_txt:
+                        logger.warning('挑战后弹出「体力补给推荐」，关闭弹窗（不购买）并结束觉醒副本')
+                        self.device.click(1188, 82, control_name='EVOZONE_CLOSE_AP_SUPPLY')
+                        sleep(0.8)
+                        out_of_ap = True
+                        break
                     self.run_general_battle(config=self.config.evo_zone.general_battle_config)
                     break
+                if fire_timer.reached():
+                    break
+            if out_of_ap:
+                break
 
         # 回去
         while 1:

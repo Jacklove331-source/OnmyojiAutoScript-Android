@@ -383,6 +383,7 @@ class ScriptTask(GameUi, ReplaceShikigami, KekkaiUtilizeAssets):
         进入式神育成界面
         :return:
         """
+        guild_recheck = Timer(5).start()
         while 1:
             self.screenshot()
 
@@ -394,6 +395,16 @@ class ScriptTask(GameUi, ReplaceShikigami, KekkaiUtilizeAssets):
                 continue
             if self.appear_then_click_multi_scale(self.I_SHI_GROWN, interval=1):
                 continue
+            # 实测 2026-11-30：back_realm() 偶发多退一步回到阴阳寮大厅(page_guild)，
+            # 此时继续死等式神育成图标会 150s 卡死；检测到在阴阳寮页自动重新进结界。
+            if guild_recheck.reached() and (
+                self.appear(self.I_GUILD_REALM, threshold=0.65)
+                or self.appear(self.I_GUILD_INFO, threshold=0.65)
+                or self.ui_page_appear(page_guild)
+            ):
+                logger.warning('realm_goto_grown detected page_guild; re-entering realm')
+                self.goto_realm()
+                guild_recheck.reset()
         logger.info('Enter shikigami grown')
 
     def grown_goto_utilize(self):

@@ -277,18 +277,32 @@ class ScriptTask(GameUi, CollectiveMissionsAssets):
                 raise RequestHumanTakeover
 
         logger.info('Swipe to the most matter')
-        # 还有一点很重要的，捐赠会有双倍的，需要领两次
+        # 还有一点很重要的，捐赠会有双倍的，需要领两次；
+        # 实测 2026-11-30：双倍奖励已领满(10/10)或今日已达上限(30/30)时只会弹出 1 次甚至 0 次奖励，
+        # 提交按钮消失并回到集体任务列表后若继续死等 reward_number>=2 会 150s 卡死。
         reward_number = 0
-        while 1:
+        present_seen = False
+        after_submit_timer = Timer(6)
+        overall_timer = Timer(30).start()
+        while not overall_timer.reached():
             self.screenshot()
 
             if reward_number >= 2:
                 break
             if self.ui_reward_appear_click(False):
                 reward_number += 1
+                after_submit_timer.reset()
                 continue
             if self.appear_then_click(self.I_CM_PRESENT, interval=1):
+                present_seen = True
+                after_submit_timer.reset()
                 continue
+            # 提交按钮已消失：说明提交已生效或已退回列表，给短暂窗口收完剩余奖励即可退出
+            if present_seen or reward_number >= 1:
+                if not after_submit_timer.started():
+                    after_submit_timer.start()
+                if after_submit_timer.reached():
+                    break
         self.ui_reward_appear_click(True)
         logger.info('Donate finished')
         return True
