@@ -280,6 +280,26 @@ class ScriptTask(GeneralBattle, GeneralInvite, GeneralBuff, GeneralRoom, GameUi,
                 self.screenshot()
             return self.appear(self.I_EVOZONE_FIRE)
 
+        def _is_ap_supply_popup() -> bool:
+            # 极速红叉像素预筛（<0.1ms），只有右上角 (1188,82) 真正出现红叉圆钮才调 OCR，
+            # 彻底避免每局正常刷觉醒都跑重型 ONNX OCR 导致高耗电、发热和卡顿。
+            if not GameUi._has_ap_supply_close_red_badge(getattr(self.device, 'image', None)):
+                return False
+            try:
+                from module.atom.ocr import RuleOcr
+                ap_ocr = RuleOcr(
+                    roi=(360, 50, 560, 110),
+                    area=(360, 50, 560, 110),
+                    mode="Single",
+                    method="Default",
+                    keyword="",
+                    name="evozone_ap_supply",
+                )
+                title_txt = str(ap_ocr.ocr(self.device.image) or "")
+            except Exception:  # noqa: BLE001
+                title_txt = ""
+            return "体力补给" in title_txt or "补给推荐" in title_txt
+
         ap_supply_check = Timer(6).start()
         out_of_ap = False
 
@@ -296,20 +316,7 @@ class ScriptTask(GeneralBattle, GeneralInvite, GeneralBuff, GeneralRoom, GameUi,
                 # 绝不购买，点右上角 X (1188, 82) 关闭并体面结束本次觉醒任务。
                 if ap_supply_check.reached():
                     ap_supply_check.reset()
-                    try:
-                        from module.atom.ocr import RuleOcr
-                        ap_ocr = RuleOcr(
-                            roi=(360, 50, 560, 110),
-                            area=(360, 50, 560, 110),
-                            mode="Single",
-                            method="Default",
-                            keyword="",
-                            name="evozone_ap_supply",
-                        )
-                        title_txt = str(ap_ocr.ocr(self.device.image) or "")
-                    except Exception:  # noqa: BLE001
-                        title_txt = ""
-                    if "体力补给" in title_txt or "补给推荐" in title_txt:
+                    if _is_ap_supply_popup():
                         logger.warning('体力不足弹出「体力补给推荐」，关闭弹窗（不购买）并结束觉醒副本')
                         self.device.click(1188, 82, control_name='EVOZONE_CLOSE_AP_SUPPLY')
                         sleep(0.8)
@@ -333,21 +340,8 @@ class ScriptTask(GeneralBattle, GeneralInvite, GeneralBuff, GeneralRoom, GameUi,
                     pass
 
                 if not self.appear(self.I_EVOZONE_FIRE):
-                    # 若点击挑战后立即弹出「体力补给推荐」而非进入战斗，直接跳回外层关闭弹窗结束任务
-                    try:
-                        from module.atom.ocr import RuleOcr
-                        ap_ocr = RuleOcr(
-                            roi=(360, 50, 560, 110),
-                            area=(360, 50, 560, 110),
-                            mode="Single",
-                            method="Default",
-                            keyword="",
-                            name="evozone_ap_supply",
-                        )
-                        title_txt = str(ap_ocr.ocr(self.device.image) or "")
-                    except Exception:  # noqa: BLE001
-                        title_txt = ""
-                    if "体力补给" in title_txt or "补给推荐" in title_txt:
+                    # 仅在像素预筛命中红叉关闭按钮时才二次 OCR 确认是否「体力补给推荐」
+                    if _is_ap_supply_popup():
                         logger.warning('挑战后弹出「体力补给推荐」，关闭弹窗（不购买）并结束觉醒副本')
                         self.device.click(1188, 82, control_name='EVOZONE_CLOSE_AP_SUPPLY')
                         sleep(0.8)

@@ -1,12 +1,12 @@
 {
-  "version": "2026.12.02.202350",
+  "version": "2026.12.02.204431",
   "source": "mobile",
-  "note": "热更更新: 诊断上报支持本机永久通道配置(覆盖更新不丢失)与中转模式兼容，包含12-01全部5项实战修复",
-  "updated_at": "2026-12-02T20:23:50",
+  "note": "省电降温+报错修复: 红叉像素预筛干掉刷本/商城无效重型OCR(省电+修契灵超时)；截屏节流降为0.35s/战斗0.8s+JPEG72+线性缩放；修Restart读旧庭院帧秒崩；修金币妖怪进组队白卡5分钟；修AI自愈DeepSeek空包/截断JSON自动重试",
+  "updated_at": "2026-12-02T20:44:31",
   "file": "datapack/oas-patch.zip",
-  "size_bytes": 26548934,
+  "size_bytes": 26550134,
   "file_count": 3579,
-  "sha256": "e743024df88d805b0e701e27a3b3477102b004193cdc4a628b2bd3ef58a6a2dd",
+  "sha256": "2fe9884bb52274f897086cae9bdbc3fb267187a7a996291be3b3a0a70a9025eb",
   "apk": {
     "version_name": "0.3.6",
     "build_number": 85,

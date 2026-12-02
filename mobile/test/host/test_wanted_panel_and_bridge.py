@@ -139,12 +139,18 @@ class WantedPanelAndBridgeTests(unittest.TestCase):
         self.assertTrue(hasattr(GameUi, "O_IN_GAME_EXIT_OK"))
         self.assertTrue(hasattr(GameUi, "O_AP_SUPPLY_TITLE"))
 
-        # 验证 navigator.close_unknown_pages 识别「体力补给推荐」时点右上角 X (1188, 82) 且绝不点勾玉购买
+        # 验证无红叉像素预筛时跳过重型 OCR（省电降发热），有红叉时才 OCR 并点右上角 X (1188, 82)
         clicks: list[tuple[int, int]] = []
         nav = object.__new__(GameUi)
         nav.device = mock.Mock()
         nav.device.is_desktop = False
-        nav.device.image = np.zeros((720, 1280, 3), dtype=np.uint8)
+        black_img = np.zeros((720, 1280, 3), dtype=np.uint8)
+        self.assertFalse(GameUi._has_ap_supply_close_red_badge(black_img))
+        red_badge_img = black_img.copy()
+        red_badge_img[68:96, 1174:1202] = (200, 55, 50)
+        self.assertTrue(GameUi._has_ap_supply_close_red_badge(red_badge_img))
+
+        nav.device.image = red_badge_img
         nav.device.app_lost_login.return_value = False
         nav.device.click.side_effect = lambda x, y, **kw: clicks.append((x, y))
         nav.maybe_screenshot = mock.Mock()

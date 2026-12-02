@@ -120,7 +120,7 @@ class ScriptTask(GameUi, GeneralBattle, GeneralRoom, GeneralInvite, SwitchSoul, 
         sleep(1.2)
         return True
 
-    _NAV_OCR = RuleOcr(roi=(0, 600, 1280, 120), area=(0, 600, 1280, 120),
+    _NAV_OCR = RuleOcr(roi=(0, 580, 1280, 140), area=(0, 580, 1280, 140),
                        mode='Full', method='Default', keyword='', name='nav_bar')
 
     def _click_team_entry_by_ocr(self) -> bool:
@@ -178,27 +178,16 @@ class ScriptTask(GameUi, GeneralBattle, GeneralRoom, GeneralInvite, SwitchSoul, 
         except Exception as error:  # noqa: BLE001
             logger.warning(f'[GoldYoukai] 回主界面失败：{type(error).__name__}: {error}')
         self._dismiss_popup_if_any()
-        # 优先 OCR 找底栏「组队」文字再点：底栏图标会随高亮/滚动/遮挡变化，
-        # 模板匹配会间歇失效（实测同一入口 20 分钟内 True→False 反复），
-        # 而文字是稳定的。点完用页面标志 I_CHECK_TEAM 确认到达。
-        for attempt in range(3):
+        # 优先 OCR 找底栏「组队」文字再点；若 2 次未命中直接走通用导航器 goto_page(page_team)，
+        # 避免老逻辑 ui_click(I_MAIN_GOTO_TEAM) 在手机端卡死 300s 触发 GameStuckError 才退回导航器。
+        for attempt in range(2):
             if self._click_team_entry_by_ocr():
                 return True
             if self.appear(self.I_CHECK_TEAM):
                 return True
             logger.warning(f'[GoldYoukai] OCR 点组队第 {attempt + 1} 次未进入，重试')
             self._dismiss_popup_if_any()
-            sleep(1.5)
-        # 兜底：模板点一次，再退回导航器
-        try:
-            self.ui_click(self.I_MAIN_GOTO_TEAM, stop=self.I_CHECK_TEAM, interval=1.5)
-            if self.appear(self.I_CHECK_TEAM):
-                logger.info('[GoldYoukai] 已进入组队页（模板点入口）')
-                return True
-        except InterruptedError:
-            raise
-        except Exception as error:  # noqa: BLE001
-            logger.warning(f'[GoldYoukai] 模板点组队入口失败：{type(error).__name__}: {error}')
+            sleep(1.2)
         try:
             self.goto_page(page_team)
             return True

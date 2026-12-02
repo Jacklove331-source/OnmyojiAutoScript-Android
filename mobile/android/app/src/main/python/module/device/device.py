@@ -72,7 +72,9 @@ class Device:
         self._stuck_since = time.monotonic()
         self._native_frame_id = -1
         self._click_frame_seen = -1
-        self._screenshot_interval = 0.1
+        # 手机端节能截屏节流：常规 0.35s (~2.8fps)，战斗等待自动放宽至 0.8s (~1.25fps)，
+        # 避免 10fps 反复 1600x900 编解码+缩放导致高 CPU 占用与发热。
+        self._screenshot_interval = 0.35
         self._last_capture = 0.0
         self._last_popup_check = 0.0
         self.stuck_timer_long = Timer(300, count=300).start()
@@ -257,20 +259,28 @@ class Device:
         self.stuck_record_check()
         deadline = time.monotonic() + timeout
         freeze_recoveries = 0
+        in_battle_wait = any(
+            k in str(self._detect_record) for k in ('BATTLE_STATUS_S', 'PAUSE')
+        )
+        effective_interval = (
+            max(self._screenshot_interval, 0.8)
+            if in_battle_wait and self._screenshot_interval > 0
+            else self._screenshot_interval
+        )
         while True:
             checkpoint()
             if not bridge.vdstream_running():
                 if self._try_recover_background_display() < 0 or not bridge.vdstream_running():
                     raise RuntimeError('background capture stopped; refusing main-screen fallback')
-            if (time.monotonic() - self._last_capture >= self._screenshot_interval
+            if (time.monotonic() - self._last_capture >= effective_interval
                     and callable(getattr(bridge, 'vdstream_capture', None))):
-                bridge.vdstream_capture(85)
+                bridge.vdstream_capture(72)
             info = bridge.vdstream_info()
             native_id = int(info.get('frame_id', -1))
             ready = info.get('target_on_display', True) is not False
             age = int(info.get('age_ms', -1))
             if (ready and 0 <= age <= 5000 and native_id != self._native_frame_id
-                    and time.monotonic() - self._last_capture >= self._screenshot_interval):
+                    and time.monotonic() - self._last_capture >= effective_interval):
                 data = bridge.vdstream_jpeg()
                 if data:
                     frame = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
@@ -338,7 +348,7 @@ class Device:
         return path
 
     def screenshot_interval_set(self, interval=None) -> None:
-        self._screenshot_interval = max(0.0, float(interval)) if isinstance(interval, (int, float)) else .1
+        self._screenshot_interval = max(0.0, float(interval)) if isinstance(interval, (int, float)) else .35
 
     def screenshot_nemu_ipc(self):
         return self.screenshot()
@@ -362,7 +372,7 @@ class Device:
         import cv2  # noqa: PLC0415
 
         scale, offset, scaled_w = self._frame_metrics(width, height)
-        resized = cv2.resize(frame, (scaled_w, 720), interpolation=cv2.INTER_AREA)
+        resized = cv2.resize(frame, (scaled_w, 720), interpolation=cv2.INTER_LINEAR)
         if scaled_w >= 1280:
             return resized[:, offset:offset + 1280]
         # 比 16:9 更窄的屏（很少见）：两侧补黑，保证 1280 宽

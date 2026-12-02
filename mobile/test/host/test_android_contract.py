@@ -134,7 +134,7 @@ class DeviceTests(unittest.TestCase):
         self.bridge.vdstream_info = lambda: {'frame_id': 1, 'age_ms': 5, 'width': 48,
                                            'height': 32, 'target_on_display': True}
         self.device.screenshot()
-        self.assertEqual(captured, [85])
+        self.assertEqual(captured, [72])
 
     def test_cached_native_frame_is_not_counted_as_a_new_screenshot(self):
         import cv2

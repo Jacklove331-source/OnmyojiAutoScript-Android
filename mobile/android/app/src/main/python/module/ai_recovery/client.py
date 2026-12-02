@@ -84,15 +84,21 @@ class DeepSeekClient:
                 },
             ],
             'response_format': {'type': 'json_object'},
-            'max_tokens': int(self.cfg.api.max_tokens),
+            'max_tokens': max(1200, int(self.cfg.api.max_tokens)),
             'temperature': float(self.cfg.api.temperature),
             'reasoning_effort': effort or self.cfg.api.reasoning_effort,
         }
         started = time.time()
         last_error: Exception | None = None
-        for attempt in range(int(self.cfg.api.max_retries) + 1):
+        max_retries = int(self.cfg.api.max_retries)
+        for attempt in range(max_retries + 1):
+            req_payload = dict(payload)
+            if attempt > 0:
+                # 偶发截断 JSON 或空 content 重试时：提高输出预算并降低推理消耗，提高结构化 JSON 成功率
+                req_payload['max_tokens'] = max(2048, int(payload['max_tokens']))
+                req_payload['reasoning_effort'] = 'low'
             try:
-                data = self._post(payload, api_key)
+                data = self._post(req_payload, api_key)
                 text = _extract_content(data)
                 parsed = _loads_json(text)
                 try:
@@ -104,9 +110,11 @@ class DeepSeekClient:
                 self._record_success()
                 return AnalyzeResult(diagnosis=diagnosis, usage=usage, text=text,
                                      latency_s=time.time() - started, payload=data)
-            except AiBadResponse:
-                self._record_failure()
-                raise
+            except AiBadResponse as error:
+                last_error = error
+                if attempt >= max_retries:
+                    self._record_failure()
+                    raise
             except (requests.Timeout, requests.ConnectionError) as error:
                 last_error = error
                 self._record_failure()
@@ -118,7 +126,7 @@ class DeepSeekClient:
                     raise AiUnavailable(f'http {status}: {_safe_error(error)}') from None
                 last_error = error
                 self._record_failure()
-            if attempt < int(self.cfg.api.max_retries):
+            if attempt < max_retries:
                 time.sleep(min(4.0, 1.0 * (attempt + 1)))
         if isinstance(last_error, (requests.Timeout, AiTimeout)):
             raise AiTimeout(str(last_error) or 'timeout')
@@ -184,9 +192,12 @@ def _extract_content(data: dict) -> str:
     if isinstance(content, list):
         # 某些兼容层返回分段内容
         content = ''.join(part.get('text', '') for part in content if isinstance(part, dict))
-    if not isinstance(content, str) or not content.strip():
-        raise AiBadResponse('empty content')
-    return content.strip()
+    if isinstance(content, str) and content.strip():
+        return content.strip()
+    reasoning = message.get('reasoning_content')
+    if isinstance(reasoning, str) and '{' in reasoning and '}' in reasoning:
+        return reasoning.strip()
+    raise AiBadResponse('empty content')
 
 
 def _loads_json(text: str) -> Any:

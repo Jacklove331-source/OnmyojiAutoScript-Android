@@ -53,8 +53,19 @@ class ScriptTask(LoginHandler):
                 self.device.app_stop()
             self._desktop_start_and_login()
         else:
+            from time import sleep as _sleep
             self.device.app_stop()
+            _sleep(1.5)
             self.device.app_start()
+            # 等新进程起屏并刷新虚拟屏缓冲，防止 ensure_logged_in 首帧读到关服前残留的旧庭院图
+            # 误报 "reached courtyard before confirming the configured character" 秒崩。
+            _sleep(2.5)
+            try:
+                from oas_mobile import bridge as _bridge
+                if callable(getattr(_bridge, 'vdstream_capture', None)):
+                    _bridge.vdstream_capture(72)
+            except Exception:  # noqa: BLE001
+                pass
             self.app_handle_login(verify_configured_character=True)
 
         # self.config.task_delay(server_update=True)
