@@ -164,6 +164,58 @@ class WantedPanelAndBridgeTests(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(clicks, [(1188, 82)])
 
+    def test_wanted_invite_ocr_fallback_and_ai_exit_template_filter(self) -> None:
+        import types
+        import numpy as np
+        from tasks.GameUi.navigator import GameUi
+        from module.ai_recovery.templates import TemplateLibrary
+
+        # 1. OCR 识别到悬赏封印协作邀请时，按配置策略 accept -> (874, 494) 并预约 WantedQuests
+        clicks: list[tuple[int, int]] = []
+        scheduled: list[str] = []
+        nav = object.__new__(GameUi)
+        nav.device = mock.Mock()
+        nav.device.is_desktop = False
+        nav.device.image = np.zeros((720, 1280, 3), dtype=np.uint8)
+        nav.device.click.side_effect = lambda x, y, **kw: clicks.append((x, y))
+        nav.config = types.SimpleNamespace(
+            global_game=types.SimpleNamespace(
+                emergency=types.SimpleNamespace(friend_invitation="accept")
+            )
+        )
+        nav.set_next_run = lambda task, target=None: scheduled.append(task)
+        nav._record_unknown_close_event = mock.Mock()
+
+        fake_lines = [
+            types.SimpleNamespace(ocr_text="悬赏封印"),
+            types.SimpleNamespace(ocr_text="好友邀请你共同完成协作任务"),
+        ]
+        with (
+            mock.patch.object(GameUi.O_WANTED_INVITE_PROMPT, "detect_and_ocr", return_value=fake_lines),
+            mock.patch("tasks.GameUi.navigator.time.sleep"),
+        ):
+            ok = GameUi._dismiss_wanted_invite_popup(nav)
+        self.assertTrue(ok)
+        self.assertEqual(clicks, [(874, 494)])
+        self.assertEqual(scheduled, ["WantedQuests"])
+
+        # 2. reject 策略点拒绝 (872, 586)
+        clicks.clear()
+        nav.config.global_game.emergency.friend_invitation = "reject"
+        with (
+            mock.patch.object(GameUi.O_WANTED_INVITE_PROMPT, "detect_and_ocr", return_value=fake_lines),
+            mock.patch("tasks.GameUi.navigator.time.sleep"),
+        ):
+            ok2 = GameUi._dismiss_wanted_invite_popup(nav)
+        self.assertTrue(ok2)
+        self.assertEqual(clicks, [(872, 586)])
+
+        # 3. TemplateLibrary.match_active 跳过纯白底 exit_game_dialog 模板
+        store = object.__new__(TemplateLibrary)
+        store.cfg = types.SimpleNamespace(min_match_score=0.8)
+        store.list_active = lambda: [{"name": "exit_game_dialog_cancel", "path": "nonexistent.png"}]
+        self.assertIsNone(store.match_active(np.zeros((720, 1280, 3), dtype=np.uint8)))
+
 
 if __name__ == "__main__":
     unittest.main()

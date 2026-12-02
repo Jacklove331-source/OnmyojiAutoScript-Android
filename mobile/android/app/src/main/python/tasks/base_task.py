@@ -94,11 +94,11 @@ class BaseTask(AiRecoveryMixin, GlobalGameAssets, CostumeBase):
 
     def _burst(self) -> bool:
         """
-        游戏界面突发异常检测
+        游戏界面突发异常检测（好友悬赏封印协作邀请）
         :return: 没有出现返回False, 其他True
         """
-        image = self.device.image
-        appear_invitation = self.appear(self.I_G_ACCEPT)
+        mobile_thr = 0.68 if not getattr(self.device, 'is_desktop', True) else None
+        appear_invitation = self.appear(self.I_G_ACCEPT, threshold=mobile_thr)
         if not appear_invitation:
             return False
         logger.info('Invitation appearing')
@@ -108,38 +108,56 @@ class BaseTask(AiRecoveryMixin, GlobalGameAssets, CostumeBase):
             case FriendInvitation.ACCEPT:
                 logger.info(f"Accept friend invitation")
                 click_button = self.I_G_ACCEPT
+                fallback_pos = (874, 494)
             case FriendInvitation.REJECT:
                 logger.info(f"Reject friend invitation")
                 click_button = self.I_G_REJECT
+                fallback_pos = (872, 586)
             case FriendInvitation.ONLY_JADE:
                 # 勾协
                 logger.info(f"Only accept jade invitation")
-                if self.appear(self.I_G_JADE):
+                if self.appear(self.I_G_JADE, threshold=mobile_thr):
                     click_button = self.I_G_ACCEPT
+                    fallback_pos = (874, 494)
                 else:
                     click_button = self.I_G_IGNORE
+                    fallback_pos = (870, 104)
             case FriendInvitation.JADE_AND_FOOD:
                 # 如果是接受勾协和粮协
                 logger.info(f"Accept jade and food invitation")
-                if self.appear(self.I_G_JADE) or self.appear(self.I_G_CAT_FOOD) or self.appear(self.I_G_DOG_FOOD):
+                if (self.appear(self.I_G_JADE, threshold=mobile_thr)
+                        or self.appear(self.I_G_CAT_FOOD, threshold=mobile_thr)
+                        or self.appear(self.I_G_DOG_FOOD, threshold=mobile_thr)):
                     click_button = self.I_G_ACCEPT
+                    fallback_pos = (874, 494)
                 else:
                     click_button = self.I_G_IGNORE
+                    fallback_pos = (870, 104)
             case FriendInvitation.IGNORE:
                 # 如果是忽略
                 logger.info(f"Ignore friend invitation")
                 click_button = self.I_G_IGNORE
+                fallback_pos = (870, 104)
             case _:
                 raise ScriptError(f'Unknown friend invitation type: {invite_type}')
         if not click_button:
             raise ScriptError(f'Unknown click button type: {invite_type}')
+        deal_timer = Timer(12).start()
+        fallback_timer = Timer(3).start()
         while 1:
             self.device.screenshot()
-            if not self.appear(target=click_button):
+            if not self.appear(target=click_button, threshold=mobile_thr) and not self.appear(target=self.I_G_ACCEPT, threshold=mobile_thr):
                 logger.info('Deal with invitation done')
                 break
-            if self.appear_then_click(click_button, interval=0.8):
+            if deal_timer.reached():
+                logger.warning('Deal with invitation timeout after 12s, fallback tap and continue')
+                self.device.click(fallback_pos[0], fallback_pos[1], control_name='WANTED_INVITE_FALLBACK')
+                break
+            if self.appear_then_click(click_button, interval=0.8, threshold=mobile_thr):
                 continue
+            if fallback_timer.reached():
+                fallback_timer.reset()
+                self.device.click(fallback_pos[0], fallback_pos[1], control_name='WANTED_INVITE_FALLBACK')
         # 有的时候长战斗 点击后会取消战斗状态
         self.device.detect_record = detect_record
         # 如果接受邀请则立即执行悬赏任务

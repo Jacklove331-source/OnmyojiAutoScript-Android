@@ -1,12 +1,12 @@
 {
-  "version": "2026.12.02.204431",
+  "version": "2026.12.02.212306",
   "source": "mobile",
-  "note": "省电降温+报错修复: 红叉像素预筛干掉刷本/商城无效重型OCR(省电+修契灵超时)；截屏节流降为0.35s/战斗0.8s+JPEG72+线性缩放；修Restart读旧庭院帧秒崩；修金币妖怪进组队白卡5分钟；修AI自愈DeepSeek空包/截断JSON自动重试",
-  "updated_at": "2026-12-02T20:44:31",
+  "note": "热更修复: 悬赏协作邀请弹窗降阈值+12s防卡死+OCR兜底处理；屏蔽AI纯白退出框模板误点进灯笼架且防AI模板死循环；容错标题页进入游戏OCR误识(通入游戏)",
+  "updated_at": "2026-12-02T21:23:06",
   "file": "datapack/oas-patch.zip",
-  "size_bytes": 26550134,
+  "size_bytes": 26551464,
   "file_count": 3579,
-  "sha256": "2fe9884bb52274f897086cae9bdbc3fb267187a7a996291be3b3a0a70a9025eb",
+  "sha256": "0fd9dc0ff7cb8ab5f54c71aba9accb7b66260eb429d334fc51d85cafb2b5e5d2",
   "apk": {
     "version_name": "0.3.6",
     "build_number": 85,

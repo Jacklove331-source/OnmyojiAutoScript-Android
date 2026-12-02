@@ -305,6 +305,10 @@ class TemplateLibrary:
         """在当前帧上匹配已晋级模板；命中返回 name/score/中心坐标（像素）。"""
         threshold = float(threshold if threshold is not None else self.cfg.min_match_score)
         for item in self.list_active():
+            tpl_name = str(item.get('name') or '').lower()
+            # 系统退出框已由 navigator.py 专用 OCR 精准处理；纯白底退出框按钮模板极易在庭院误命中乱点
+            if 'exit_game_dialog' in tpl_name:
+                continue
             try:
                 template = load_image(item['path'], as_rgb=True)
             except (OSError, FileNotFoundError):

@@ -59,6 +59,10 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
         roi=(360, 50, 560, 110), area=(360, 50, 560, 110),
         mode="Single", method="Default", keyword="", name="ap_supply_title",
     )
+    O_WANTED_INVITE_PROMPT = RuleOcr(
+        roi=(340, 160, 560, 440), area=(340, 160, 560, 440),
+        mode="Full", method="Default", keyword="", name="wanted_invite_prompt",
+    )
 
     O_ANDROID_GRAPHICS_CONTINUE = RuleOcr(
         roi=(532, 459, 211, 38), area=(532, 459, 211, 38),
@@ -808,6 +812,64 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
         hits = sum(1 for tok in ("首领退治", "集体任务", "双倍奖励", "今日已完成", "今目已完成", "阴界之门", "进行中") if tok in text)
         return hits >= 2
 
+    def _dismiss_wanted_invite_popup(self) -> bool:
+        """未知页兜底处理好友悬赏封印协作邀请弹窗（防止模板因缩放/皮肤偏低漏检而卡死）。"""
+        burst = getattr(self, '_burst', None)
+        if callable(burst):
+            try:
+                if burst():
+                    return True
+            except Exception:  # noqa: BLE001
+                pass
+        image = getattr(self.device, 'image', None)
+        if image is None or not hasattr(image, 'shape'):
+            return False
+        try:
+            lines = self.O_WANTED_INVITE_PROMPT.detect_and_ocr(image, logDisplay=False) or []
+        except Exception:  # noqa: BLE001
+            return False
+        joined = "".join("".join(str(getattr(line, 'ocr_text', '')).split()) for line in lines)
+        if not joined:
+            return False
+        has_wanted = any(tok in joined for tok in ("悬赏封印", "悬赏任务", "悬赏协作", "悬赏"))
+        has_invite = any(tok in joined for tok in ("协作", "邀请", "共同完成", "一起完成", "好友"))
+        if not (has_wanted and has_invite):
+            return False
+
+        raw_policy = getattr(
+            getattr(getattr(getattr(self, 'config', None), 'global_game', None), 'emergency', None),
+            'friend_invitation',
+            'reject',
+        )
+        policy = str(getattr(raw_policy, 'value', raw_policy) or 'reject').lower()
+        accept = False
+        if policy == 'accept':
+            accept = True
+        elif policy == 'only_jade':
+            accept = '勾玉' in joined
+        elif policy == 'jade_and_food':
+            accept = any(tok in joined for tok in ('勾玉', '猫粮', '狗粮', '鱼干'))
+
+        if accept:
+            logger.info("Detected wanted quest invite modal via OCR; accepting at (874, 494)")
+            self.device.click(874, 494, control_name="UI_WANTED_INVITE_ACCEPT")
+            set_next = getattr(self, 'set_next_run', None)
+            if callable(set_next):
+                try:
+                    from datetime import datetime
+                    set_next(task='WantedQuests', target=datetime.now().replace(microsecond=0))
+                except Exception:  # noqa: BLE001
+                    pass
+        elif policy == 'ignore':
+            logger.info("Detected wanted quest invite modal via OCR; ignoring at (870, 104)")
+            self.device.click(870, 104, control_name="UI_WANTED_INVITE_IGNORE")
+        else:
+            logger.info("Detected wanted quest invite modal via OCR; rejecting at (872, 586)")
+            self.device.click(872, 586, control_name="UI_WANTED_INVITE_REJECT")
+        self._record_unknown_close_event("wanted_invite_ocr")
+        time.sleep(0.8)
+        return True
+
     def close_unknown_pages(self, skip_first_screenshot: bool = True, allow_ai: bool = True) -> bool:
         """尝试关闭未知页面。
 
@@ -857,6 +919,11 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
                 time.sleep(0.8)
                 return True
 
+        # 实测 2026-12-02：好友悬赏协作邀请弹窗可能因缩放分数略低于 0.8 未被 _burst 捕获，
+        # 未知页阶段优先用模板+OCR 兜底处理，避免整任务被邀请框挡住卡死。
+        if not self.device.is_desktop and GameUi._dismiss_wanted_invite_popup(self):
+            return True
+
         # 实测 2026-11-30：刷本缺体力弹出「体力补给推荐」时点右上角 X 关闭，绝不碰勾玉购买按钮。
         # 先用极速红叉像素预筛，避免普通页面每次未知页排查白跑重型 OCR 耗电发热。
         if not self.device.is_desktop and GameUi._has_ap_supply_close_red_badge(getattr(self.device, 'image', None)):
@@ -890,7 +957,11 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
                 time.sleep(random.randrange(8, 16, 1) / 10)
                 return True
         learned_template = getattr(self, 'ai_try_learned_template', None)
-        if allow_ai and not getattr(self, '_ai_busy', False) and callable(learned_template):
+        ai_template_repeated = (
+            len(self.navigator.unknown_close_history) >= 2
+            and self.navigator.unknown_close_history[-2:] == ['ai_learned_template', 'ai_learned_template']
+        )
+        if allow_ai and not ai_template_repeated and not getattr(self, '_ai_busy', False) and callable(learned_template):
             if learned_template():
                 self._record_unknown_close_event('ai_learned_template')
                 return True

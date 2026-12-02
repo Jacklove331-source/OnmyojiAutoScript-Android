@@ -310,7 +310,7 @@ def _entry_point(png, frame, results):
             return cx, cy
     for item in results:
         cleaned = "".join(item.ocr_text.split())
-        if cleaned == "进入游戏" or "进入游" in cleaned:
+        if any(tok in cleaned for tok in ("进入游戏", "进入游", "通入游戏", "通入游", "入游戏")):
             x, y = _box_center(item.box)
             if 0.40 <= x / LOGIN_WIDTH <= 0.60 and 0.74 <= y / LOGIN_HEIGHT <= 0.87:
                 return _display_point((x, y), frame)
