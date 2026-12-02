@@ -1,0 +1,10 @@
+name = "oasx-diag-relay"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+GITCODE_REPO = "wrsndm1/oas-diag-private"
+GITCODE_BRANCH = "main"
+
+# 以下敏感变量绝不写进本文件，必须用 wrangler secret put 注入：
+#   npx wrangler secret put GITCODE_TOKEN

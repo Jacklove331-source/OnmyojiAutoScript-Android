@@ -1,8 +1,9 @@
-"""OASX Mobile 个人专享诊断日志与现场快照上传器（纯 Python 标准库）。
+"""OASX Mobile 诊断日志与现场快照上传器（纯 Python 标准库）。
 
 设计原则：
-- 公开版默认无内置凭据（configured=False），完全静默关闭、不产生任何网络请求；
-- 个人专用版通过 APK 内置 assets/diag_private.json（已被 .gitignore 排除，绝不进源码库）提供私有仓库凭据；
+- 公开版支持无密钥中转网关模式（mode="relay"）：APK / 源码内绝不存放任何仓库 Token，
+  只向公开中转 HTTPS 地址提交脱敏诊断包，由中转服务端校验限流后写入开发者私有库；
+- 同时向后兼容私有直传模式（mode="gitcode"）：通过本地配置或 APK assets/diag_private.json 提供私有库凭据；
 - 任何返回值、日志、诊断包内容均做密钥脱敏，token 永不外泄；
 - 自动上报在后台守护线程异步执行并带冷却节流，绝不阻塞任务或 UI。
 """
@@ -15,6 +16,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import threading
 import time
 import urllib.error
@@ -23,6 +25,7 @@ import urllib.request
 import zipfile
 
 __all__ = [
+    "DEFAULT_PUBLIC_RELAY_URLS",
     "get_status",
     "save_config",
     "upload_report",
@@ -31,13 +34,18 @@ __all__ = [
 ]
 
 _BJ_TZ = timezone(timedelta(hours=8))
-_USER_AGENT = "OASX-Diag/1.0"
+_USER_AGENT = "OASX-Diag/1.1"
+_RELAY_CLIENT_HEADER = "oasx-mobile-diag/1"
 _ASSET_NAME = "diag_private.json"
 _CONFIG_FILENAME = "diag_config.json"
 _HISTORY_FILENAME = "diag_history.json"
+_CLIENT_ID_FILENAME = "diag_client_id"
 _MAX_HISTORY = 12
 _AUTO_COOLDOWN_SECONDS = 180.0
 _MAX_LOG_BYTES = 256 * 1024
+
+# 公开版默认无密钥中转地址列表（支持主备多个 HTTPS 地址；部署好 Cloudflare Worker / 云函数后填入）
+DEFAULT_PUBLIC_RELAY_URLS: tuple[str, ...] = ()
 
 _SENSITIVE_KEY_TOKENS = (
     "token",
@@ -138,8 +146,57 @@ def _workspace_path(workspace: str) -> Path:
     return Path(raw)
 
 
+def _get_or_create_client_id(workspace: str) -> str:
+    """生成并持久化 8 位匿名设备 ID（纯随机 hex，不含硬件或账号信息）。"""
+    root = _workspace_path(workspace)
+    path = root / _CLIENT_ID_FILENAME
+    try:
+        if path.exists():
+            existing = _safe_slug(path.read_text(encoding="utf-8"), "", 16)
+            if len(existing) >= 6:
+                return existing
+    except Exception:  # noqa: BLE001
+        pass
+    cid = f"u{secrets.token_hex(4)}"
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        path.write_text(cid + "\n", encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        pass
+    return cid
+
+
+def _normalize_relay_urls(*sources) -> list[str]:
+    urls: list[str] = []
+    seen: set[str] = set()
+    for src in sources:
+        if not src:
+            continue
+        raw_items = [src] if isinstance(src, str) else list(src)
+        for item in raw_items:
+            for part in str(item or "").split(","):
+                u = part.strip().rstrip("/")
+                if not u:
+                    continue
+                if not (u.startswith("https://") or u.startswith("http://")):
+                    continue
+                if u not in seen:
+                    seen.add(u)
+                    urls.append(u)
+    return urls
+
+
+def _relay_host_label(relay_urls: list[str]) -> str:
+    if not relay_urls:
+        return ""
+    try:
+        return urllib.parse.urlparse(relay_urls[0]).netloc or ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def _load_effective_config(workspace: str) -> dict:
-    """合并 APK 内置私有配置与本地用户开关，绝不向外部回显 token。"""
+    """合并本地开关、APK 内置配置与公开版中转网关，绝不向外部回显 token。"""
     bundled = _read_bundled_asset_config()
     local_path = _workspace_path(workspace) / _CONFIG_FILENAME
     local_cfg: dict = {}
@@ -160,23 +217,46 @@ def _load_effective_config(workspace: str) -> dict:
         or "https://gitcode.com"
     )
     token = str(local_cfg.get("token") or bundled.get("token") or "").strip()
-    configured = bool(repo and "/" in repo and token)
+    relay_key = str(local_cfg.get("relay_key") or bundled.get("relay_key") or "").strip()
+    relay_urls = _normalize_relay_urls(
+        local_cfg.get("relay_urls"),
+        local_cfg.get("relay_url"),
+        bundled.get("relay_urls"),
+        bundled.get("relay_url"),
+        os.environ.get("OASX_DIAG_RELAY_URL", ""),
+        DEFAULT_PUBLIC_RELAY_URLS,
+    )
 
+    has_gitcode = bool(repo and "/" in repo and token)
+    has_relay = bool(relay_urls)
+    if has_gitcode:
+        mode = "gitcode"
+    elif has_relay:
+        mode = "relay"
+    else:
+        mode = "unconfigured"
+
+    configured = mode != "unconfigured"
     default_enabled = bool(bundled.get("enabled", configured)) if configured else False
     default_auto = bool(bundled.get("auto_upload", configured)) if configured else False
     enabled = bool(local_cfg.get("enabled")) if "enabled" in local_cfg else default_enabled
     auto_upload = bool(local_cfg.get("auto_upload")) if "auto_upload" in local_cfg else default_auto
 
+    default_label = "云端诊断回传" if mode == "relay" else "个人专享诊断通道"
     return {
+        "mode": mode,
         "configured": configured,
         "bundled": bool(bundled.get("repo") and bundled.get("token")),
         "enabled": bool(enabled and configured),
         "auto_upload": bool(auto_upload and enabled and configured),
-        "repo": repo,
+        "repo": repo if mode == "gitcode" else "",
         "branch": branch,
         "base_url": base_url,
         "token": token,
-        "label": str(local_cfg.get("label") or bundled.get("label") or "个人专享诊断通道"),
+        "relay_urls": relay_urls,
+        "relay_host": _relay_host_label(relay_urls),
+        "relay_key": relay_key,
+        "label": str(local_cfg.get("label") or bundled.get("label") or default_label),
     }
 
 
@@ -210,12 +290,14 @@ def get_status(workspace: str) -> dict:
         history = _load_history(workspace)
         return {
             "ok": True,
+            "mode": cfg["mode"],
             "configured": cfg["configured"],
             "bundled": cfg["bundled"],
             "enabled": cfg["enabled"],
             "auto_upload": cfg["auto_upload"],
-            "repo": cfg["repo"] if cfg["configured"] else "",
-            "branch": cfg["branch"] if cfg["configured"] else "",
+            "repo": cfg["repo"] if cfg["mode"] == "gitcode" else "",
+            "branch": cfg["branch"] if cfg["mode"] == "gitcode" else "",
+            "relay_host": cfg["relay_host"] if cfg["mode"] == "relay" else "",
             "label": cfg["label"],
             "uploading": bool(_STATE["uploading"]),
             "last_error": str(_STATE["last_error"] or ""),
@@ -243,10 +325,10 @@ def save_config(workspace: str, patch: dict) -> dict:
         for key in ("enabled", "auto_upload"):
             if key in patch:
                 current[key] = bool(patch[key])
-        for key in ("repo", "branch", "base_url", "token", "label"):
+        for key in ("repo", "branch", "base_url", "token", "label", "relay_url", "relay_key"):
             if key in patch and patch[key] is not None:
                 val = str(patch[key]).strip()
-                if key == "token" and not val:
+                if key in ("token", "relay_key") and not val:
                     continue
                 current[key] = val
 
@@ -458,6 +540,7 @@ def _build_bundle(
 
     summary = _sanitize_obj({
         "uploaded_at": now.strftime("%Y-%m-%d %H:%M:%S %z"),
+        "client_id": _get_or_create_client_id(workspace),
         "trigger": trigger,
         "task": task or str(task_status.get("task") or sched_status.get("current") or ""),
         "config": active_cfg,
@@ -553,6 +636,70 @@ def _upload_bytes_to_gitcode(
         raise RuntimeError(_mask_secret(f"网络错误: {getattr(exc, 'reason', exc)}", token)) from None
 
 
+def _upload_bytes_to_relay(
+    cfg: dict,
+    *,
+    trigger: str,
+    task: str,
+    apk_build: str,
+    client_id: str,
+    payload: bytes,
+    timeout: int = 35,
+) -> dict:
+    """通过公开版无密钥中转网关上传诊断包（支持多中转地址自动故障转移）。"""
+    relay_urls = list(cfg.get("relay_urls") or [])
+    if not relay_urls:
+        raise RuntimeError("未配置诊断中转地址")
+
+    relay_key = str(cfg.get("relay_key") or "").strip()
+    body = json.dumps({
+        "trigger": _safe_slug(trigger, "manual", 20),
+        "task": _safe_slug(task, "idle", 28),
+        "apk_build": str(apk_build or "")[:40],
+        "client_id": _safe_slug(client_id, "anon", 16),
+        "zip_b64": base64.b64encode(payload).decode("ascii"),
+    }).encode("utf-8")
+
+    headers = {
+        "Content-Type": "application/json",
+        "User-Agent": _USER_AGENT,
+        "X-OASX-Client": _RELAY_CLIENT_HEADER,
+    }
+    if relay_key:
+        headers["X-OASX-Relay-Key"] = relay_key
+
+    last_err = "中转服务不可用"
+    for base in relay_urls:
+        endpoint = base if base.endswith("/v1/report") else f"{base}/v1/report"
+        req = urllib.request.Request(endpoint, data=body, headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+                data = json.loads(raw) if raw.strip() else {}
+                if isinstance(data, dict) and data.get("ok") is False:
+                    last_err = _mask_secret(str(data.get("error") or "中转服务拒绝请求"), relay_key)
+                    continue
+                return data if isinstance(data, dict) else {"ok": True}
+        except urllib.error.HTTPError as exc:
+            detail = ""
+            try:
+                raw = exc.read().decode("utf-8", errors="replace")[:260]
+                parsed = json.loads(raw) if raw.strip().startswith("{") else None
+                detail = str(parsed.get("error") or raw) if isinstance(parsed, dict) else raw
+            except Exception:  # noqa: BLE001
+                pass
+            last_err = _mask_secret(f"HTTP {exc.code}: {detail or exc.reason}", relay_key)
+            # 4xx（限流/校验拒绝）直接停止重试其他节点，避免重复触发风控
+            if 400 <= exc.code < 500:
+                break
+        except urllib.error.URLError as exc:
+            last_err = _mask_secret(f"网络错误: {getattr(exc, 'reason', exc)}", relay_key)
+        except Exception as exc:  # noqa: BLE001
+            last_err = _mask_secret(str(exc), relay_key)
+
+    raise RuntimeError(last_err)
+
+
 def upload_report(
     workspace: str,
     *,
@@ -565,10 +712,10 @@ def upload_report(
     log_file: str = "",
     log_tail: list[str] | None = None,
 ) -> dict:
-    """打包当前现场（日志+配置+状态+截图）并上传到个人私有仓库。"""
+    """打包当前现场（日志+配置+状态+截图）并上传至诊断服务。"""
     cfg = _load_effective_config(workspace)
     if not cfg["configured"]:
-        return {"ok": False, "error": "未配置个人诊断上传通道"}
+        return {"ok": False, "error": "未配置诊断上传通道"}
     if not cfg["enabled"] and trigger != "manual":
         return {"ok": False, "error": "诊断上传已关闭"}
 
@@ -576,7 +723,7 @@ def upload_report(
         _STATE["uploading"] = True
         _STATE["last_error"] = ""
 
-    token = cfg["token"]
+    secret = cfg["token"] or cfg["relay_key"]
     try:
         zip_bytes, summary = _build_bundle(
             workspace,
@@ -584,7 +731,7 @@ def upload_report(
             task=task,
             config_name=config_name,
             note=note,
-            secret=token,
+            secret=secret,
             include_screenshot=include_screenshot,
             screenshot_bytes=screenshot_bytes,
             log_file=log_file,
@@ -596,12 +743,25 @@ def upload_report(
         trig_slug = _safe_slug(trigger, "manual", 20)
         task_slug = _safe_slug(summary.get("task") or task, "idle", 28)
         remote_path = f"reports/{day_str}/{ts_str}_{trig_slug}_{task_slug}.zip"
-        commit_msg = f"diag({trig_slug}): {task_slug} {now.strftime('%Y-%m-%d %H:%M:%S')}"
 
-        _upload_bytes_to_gitcode(cfg, remote_path, zip_bytes, commit_msg)
+        if cfg["mode"] == "gitcode":
+            commit_msg = f"diag({trig_slug}): {task_slug} {now.strftime('%Y-%m-%d %H:%M:%S')}"
+            _upload_bytes_to_gitcode(cfg, remote_path, zip_bytes, commit_msg)
+        else:
+            relay_resp = _upload_bytes_to_relay(
+                cfg,
+                trigger=trig_slug,
+                task=task_slug,
+                apk_build=str(summary.get("apk_build") or ""),
+                client_id=str(summary.get("client_id") or ""),
+                payload=zip_bytes,
+            )
+            if isinstance(relay_resp, dict) and relay_resp.get("path"):
+                remote_path = str(relay_resp["path"])
 
         entry = {
             "ok": True,
+            "mode": cfg["mode"],
             "path": remote_path,
             "size_bytes": len(zip_bytes),
             "has_screenshot": bool(summary.get("has_screenshot")),
@@ -619,7 +779,7 @@ def upload_report(
             pass
         return entry
     except Exception as exc:  # noqa: BLE001
-        err = _mask_secret(str(exc), token)
+        err = _mask_secret(str(exc), secret)
         with _LOCK:
             _STATE["last_error"] = err
         return {"ok": False, "error": err}

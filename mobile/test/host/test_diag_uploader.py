@@ -137,6 +137,69 @@ class DiagUploaderTests(unittest.TestCase):
                 diag_uploader.trigger_auto_upload(str(self.ws), trigger="scheduler_error", task="Demo")
             )
 
+    def test_public_relay_mode_works_without_token_and_failovers(self) -> None:
+        calls: list[tuple[str, dict, dict]] = []
+
+        class _FakeResp:
+            def __init__(self, body: dict) -> None:
+                self._raw = json.dumps(body).encode("utf-8")
+
+            def read(self) -> bytes:
+                return self._raw
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_urlopen(req, timeout=35):
+            payload = json.loads(req.data.decode("utf-8"))
+            headers = {k.lower(): v for k, v in req.header_items()}
+            calls.append((req.full_url, headers, payload))
+            if "primary.example" in req.full_url:
+                raise diag_uploader.urllib.error.URLError("timeout")
+            return _FakeResp({
+                "ok": True,
+                "path": "reports/20261202/192000_001_manual_KekkaiUtilize_u1234.zip",
+            })
+
+        with (
+            mock.patch.object(diag_uploader, "_read_bundled_asset_config", return_value={}),
+            mock.patch.object(
+                diag_uploader,
+                "DEFAULT_PUBLIC_RELAY_URLS",
+                ("https://primary.example", "https://backup.example/v1/report"),
+            ),
+            mock.patch.object(diag_uploader.urllib.request, "urlopen", side_effect=fake_urlopen),
+        ):
+            st = diag_uploader.get_status(str(self.ws))
+            self.assertTrue(st["configured"])
+            self.assertEqual(st["mode"], "relay")
+            self.assertTrue(st["auto_upload"])
+            self.assertEqual(st["repo"], "")
+            self.assertEqual(st["relay_host"], "primary.example")
+            self.assertNotIn("token", st)
+
+            res = diag_uploader.upload_report(
+                str(self.ws),
+                trigger="manual",
+                task="KekkaiUtilize",
+                note="公开版中转测试",
+                include_screenshot=True,
+                screenshot_bytes=b"\xff\xd8\xff\xe0FAKEJPEG",
+            )
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["mode"], "relay")
+            self.assertEqual(res["path"], "reports/20261202/192000_001_manual_KekkaiUtilize_u1234.zip")
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(calls[0][0], "https://primary.example/v1/report")
+            self.assertEqual(calls[1][0], "https://backup.example/v1/report")
+            self.assertTrue(calls[1][1].get("x-oasx-client", "").startswith("oasx-mobile-diag/"))
+            self.assertTrue(calls[1][2]["client_id"].startswith("u"))
+            raw_zip = diag_uploader.base64.b64decode(calls[1][2]["zip_b64"])
+            self.assertEqual(raw_zip[:4], b"PK\x03\x04")
+
 
 if __name__ == "__main__":
     unittest.main()

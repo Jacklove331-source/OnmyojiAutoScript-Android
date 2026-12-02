@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import '../widgets.dart';
 
-/// 云端诊断回传卡片（公开版 configured=false 时完全隐藏）。
+/// 云端诊断回传卡片（支持公开版无密钥中转上报与私有库直传；未配置时自动隐藏）。
 class OasDiagCard extends StatefulWidget {
   const OasDiagCard({
     super.key,
@@ -41,6 +41,18 @@ class _OasDiagCardState extends State<OasDiagCard> {
 
   bool get _configured => _status?['configured'] == true;
   bool get _autoUpload => _status?['auto_upload'] == true;
+  String get _mode => '${_status?['mode'] ?? ''}'.trim();
+
+  String _channelSubtitle() {
+    if (_mode == 'relay') {
+      return '匿名脱敏上传 · 不含密钥与密码';
+    }
+    final String repo = '${_status?['repo'] ?? ''}'.trim();
+    if (repo.isNotEmpty) {
+      return '私有库 $repo（已自动脱敏）';
+    }
+    return '已自动脱敏密钥与隐私字段';
+  }
 
   String _formatSize(Object? raw) {
     final int bytes = (raw is num) ? raw.toInt() : 0;
@@ -90,7 +102,7 @@ class _OasDiagCardState extends State<OasDiagCard> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(
-                    '将打包日志、脱敏配置、调度状态与后台游戏截图并上传至你的私有仓库，方便远程检修。',
+                    '将打包运行日志、脱敏配置、调度状态与后台游戏截图上传至诊断服务，方便定位与修复问题（自动隐藏所有密钥和隐私字段）。',
                     style: TextStyle(fontSize: 12, color: p.inkDim, height: 1.4),
                   ),
                   const SizedBox(height: 10),
@@ -148,7 +160,7 @@ class _OasDiagCardState extends State<OasDiagCard> {
       if (res['ok'] == true) {
         final String sz = _formatSize(res['size_bytes']);
         final String shotTip = res['has_screenshot'] == true ? '含截图' : '无截图';
-        OasToast.show(context, '现场已上传（$sz · $shotTip），可直接让我检修');
+        OasToast.show(context, '现场已上传（$sz · $shotTip），感谢反馈');
         await _load();
       } else {
         OasToast.show(context, '上传失败：${res['error'] ?? '请检查网络'}');
@@ -161,10 +173,97 @@ class _OasDiagCardState extends State<OasDiagCard> {
     }
   }
 
+  Future<void> _promptConfigureChannel() async {
+    if (_saving) return;
+    final ({String repo, String token})? picked =
+        await showDialog<({String repo, String token})>(
+      context: context,
+      builder: (_) => _DiagChannelConfigDialog(
+        initialRepo: '${_status?['repo'] ?? ''}'.trim(),
+        alreadyConfigured: _configured,
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final String repo = picked.repo;
+    final String token = picked.token;
+    if (repo.isEmpty || !repo.contains('/')) {
+      OasToast.show(context, '请填写正确格式的仓库名（如 owner/repo）');
+      return;
+    }
+    if (!_configured && token.isEmpty) {
+      OasToast.show(context, '请填写 GitCode 访问令牌');
+      return;
+    }
+
+    setState(() => _saving = true);
+    try {
+      final Map<String, dynamic> patch = <String, dynamic>{
+        'repo': repo,
+        'branch': 'main',
+        'enabled': true,
+        'auto_upload': true,
+      };
+      if (token.isNotEmpty) patch['token'] = token;
+      final Map<String, dynamic> res = await _api.diagConfigSave(patch);
+      if (!mounted) return;
+      if (res['ok'] == true && res['configured'] == true) {
+        setState(() => _status = res);
+        OasToast.show(context, '已保存私有诊断通道（更新公开版不会丢失）');
+      } else {
+        OasToast.show(context, '保存失败：${res['error'] ?? '请检查仓库与令牌'}');
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (!_configured) return const SizedBox.shrink();
     final OasPalette p = context.oas;
+    if (!_configured) {
+      if (widget.compact) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: OasCard(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+          onTap: _promptConfigureChannel,
+          child: Row(
+            children: <Widget>[
+              Icon(Icons.cloud_upload_outlined, size: 18, color: p.inkDim),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      '云端诊断回传',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: p.ink,
+                      ),
+                    ),
+                    Text(
+                      '未绑定通道 · 点此配置个人私有库（更新公开版不丢失）',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, color: p.inkDim),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              OasPill(
+                text: '配置',
+                color: p.gold,
+                outlined: true,
+                onTap: _promptConfigureChannel,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     final Map<String, dynamic>? last = _status?['last_upload'] is Map
         ? Map<String, dynamic>.from(_status!['last_upload'] as Map)
         : null;
@@ -197,7 +296,7 @@ class _OasDiagCardState extends State<OasDiagCard> {
                     Text(
                       shortTime.isNotEmpty
                           ? '${_autoUpload ? '异常自动上传' : '仅手动'} · 最近 $shortTime'
-                          : (_autoUpload ? '任务报错 / 调度异常' : '随时可一键打包上传现场'),
+                          : (_autoUpload ? '任务报错 / 调度异常自动上报' : '随时可一键打包上传现场'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 11, color: p.inkDim),
@@ -222,7 +321,7 @@ class _OasDiagCardState extends State<OasDiagCard> {
       );
     }
 
-    final String repo = '${_status?['repo'] ?? ''}'.trim();
+    final String channelSub = _channelSubtitle();
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: OasCard(
@@ -246,13 +345,12 @@ class _OasDiagCardState extends State<OasDiagCard> {
                         color: p.ink,
                       ),
                     ),
-                    if (repo.isNotEmpty)
-                      Text(
-                        '私有库 $repo（已自动脱敏）',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 11, color: p.inkDim),
-                      ),
+                    Text(
+                      channelSub,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, color: p.inkDim),
+                    ),
                   ],
                 ),
               ),
@@ -261,6 +359,15 @@ class _OasDiagCardState extends State<OasDiagCard> {
                 color: _autoUpload ? p.jade : p.inkDim,
                 dot: true,
               ),
+              const SizedBox(width: 6),
+              InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: _saving ? null : _promptConfigureChannel,
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Icon(Icons.tune_rounded, size: 16, color: p.inkDim),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 8),
@@ -268,7 +375,7 @@ class _OasDiagCardState extends State<OasDiagCard> {
             children: <Widget>[
               Expanded(
                 child: Text(
-                  '任务报错 / 调度异常',
+                  '任务报错 / 调度异常自动上报',
                   style: TextStyle(fontSize: 12, color: p.inkSoft),
                 ),
               ),
@@ -307,6 +414,101 @@ class _OasDiagCardState extends State<OasDiagCard> {
         ],
       ),
       ),
+    );
+  }
+}
+
+class _DiagChannelConfigDialog extends StatefulWidget {
+  const _DiagChannelConfigDialog({
+    required this.initialRepo,
+    required this.alreadyConfigured,
+  });
+
+  final String initialRepo;
+  final bool alreadyConfigured;
+
+  @override
+  State<_DiagChannelConfigDialog> createState() =>
+      _DiagChannelConfigDialogState();
+}
+
+class _DiagChannelConfigDialogState extends State<_DiagChannelConfigDialog> {
+  late final TextEditingController _repoCtrl;
+  late final TextEditingController _tokenCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _repoCtrl = TextEditingController(text: widget.initialRepo);
+    _tokenCtrl = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _repoCtrl.dispose();
+    _tokenCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final OasPalette p = context.oas;
+    return AlertDialog(
+      backgroundColor: p.surface,
+      title: Text(
+        '配置私有诊断通道',
+        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: p.ink),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              '配置仅保存在本机数据目录，后续更新公开版或在线热更不会丢失。',
+              style: TextStyle(fontSize: 12, color: p.inkDim, height: 1.4),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _repoCtrl,
+              decoration: InputDecoration(
+                labelText: 'GitCode 私有仓库',
+                hintText: '例如 owner/oas-diag-private',
+                hintStyle: TextStyle(fontSize: 12, color: p.inkDim),
+                border: const OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _tokenCtrl,
+              obscureText: true,
+              decoration: InputDecoration(
+                labelText: 'GitCode 访问令牌（Token）',
+                hintText: widget.alreadyConfigured
+                    ? '留空保持当前已保存的令牌'
+                    : '粘贴个人访问令牌',
+                hintStyle: TextStyle(fontSize: 12, color: p.inkDim),
+                border: const OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop((
+            repo: _repoCtrl.text.trim(),
+            token: _tokenCtrl.text.trim(),
+          )),
+          child: const Text('保存并启用'),
+        ),
+      ],
     );
   }
 }
