@@ -102,11 +102,15 @@ _GENERIC_SINGLE_CLUES = frozenset({
 
 # 从详情页文本流里提取线索时要忽略的界面固定噪音词
 _UI_NOISE_PATTERNS = (
-    re.compile(r'悬赏目标[:：]?'),
+    re.compile(r'悬赏目标[:：]?.*'),
     re.compile(r'自己击败.*'),
     re.compile(r'好友协作.*'),
     re.compile(r'与好友一起.*'),
+    re.compile(r'神秘妖怪线索'),
     re.compile(r'神秘妖怪'),
+    re.compile(r'咨询助手'),
+    re.compile(r'[（(]?击败\d*次神秘妖怪.*[)）]?'),
+    re.compile(r'显示该妖怪的发现地点'),
     re.compile(r'奖励[:：]?'),
     re.compile(r'追踪'),
     re.compile(r'取消'),
@@ -117,6 +121,7 @@ _UI_NOISE_PATTERNS = (
     re.compile(r'\d+\s*/\s*\d+'),
 )
 
+_NUMBERED_CLUE_RE = re.compile(r'线索\s*\d*\s*[:：]\s*(.+)')
 _SPLIT_RE = re.compile(r'[\s/、,，;；|·•・:：()（）\[\]【】《》“”"\'~～\-—]+')
 
 
@@ -854,7 +859,8 @@ MYSTERY_DATABASE: tuple[MysteryEntry, ...] = (
             ('黑镰', '冥界'),
         ),
         routes=(
-            MysteryRoute('explore', '第二十八章', 1, '探索第二十八章'),
+            MysteryRoute('explore', '第二十四章', 6, '探索第二十四章 清姬×3(共6只)'),
+            MysteryRoute('explore', '第二十八章', 3, '探索第二十八章'),
         ),
     ),
     MysteryEntry(
@@ -865,6 +871,8 @@ MYSTERY_DATABASE: tuple[MysteryEntry, ...] = (
             ('招魂', '冥界', '白'),
         ),
         routes=(
+            MysteryRoute('explore', '第二十四章', 4, '探索第二十四章 清姬×3+首领(共4只)'),
+            MysteryRoute('explore', '第十六章', 1, '探索第十六章 首领判官(1只)'),
             MysteryRoute('explore', '第二十八章', 1, '探索第二十八章'),
         ),
     ),
@@ -1194,7 +1202,8 @@ def extract_clue_text(ocr_texts: Iterable[str]) -> str:
     """从悬赏详情弹窗的多段 OCR 文本中提取神秘妖怪线索文本。
 
     支持：
-    - 显式带「线索：xxx / yyy」前缀（优先返回紧跟其后的内容及紧邻续行）；
+    - 实机卷轴弹窗多行格式：「神秘妖怪线索」「线索1：冥界/白」「线索2：夺命」；
+    - 单行格式：「线索：汤碗 / 琴 / 牙牙」或「线索：」单独占行后接续行；
     - 未扫到「线索」标签时，过滤掉固定 UI 文案后拼接剩余内容作为兜底线索。
     """
     cleaned_lines: list[str] = []
@@ -1205,27 +1214,37 @@ def extract_clue_text(ocr_texts: Iterable[str]) -> str:
     if not cleaned_lines:
         return ''
 
-    # 1) 优先找带「线索」关键字的行
-    for idx, line in enumerate(cleaned_lines):
-        pos = line.find('线索')
-        if pos < 0:
+    # 1) 优先收集所有带「线索1: / 线索2: / 线索:」前缀的显式线索行
+    numbered_parts: list[str] = []
+    for line in cleaned_lines:
+        m = _NUMBERED_CLUE_RE.search(line)
+        if not m:
             continue
-        after = line[pos + 2:].lstrip(':：/、,， ')
-        # 若「线索：」单独占一行，拼接下一行有效线索文本
-        parts = [after] if after else []
-        for next_line in cleaned_lines[idx + 1: idx + 3]:
+        body = _strip_ui_noise(m.group(1))
+        if body:
+            numbered_parts.append(body)
+    if numbered_parts:
+        return '/'.join(numbered_parts)
+
+    # 2) 处理「线索：」或「神秘妖怪线索」单独占一行的情况，拼接紧邻有效续行
+    for idx, line in enumerate(cleaned_lines):
+        if '线索' not in line:
+            continue
+        parts: list[str] = []
+        pos = line.find('线索')
+        after = _strip_ui_noise(line[pos + 2:].lstrip(':：/、,， 0123456789'))
+        if after:
+            parts.append(after)
+        for next_line in cleaned_lines[idx + 1: idx + 4]:
             stripped = _strip_ui_noise(next_line)
             if not stripped:
                 continue
             parts.append(stripped)
-            # 通常最多 1~2 行线索
-            if len('/'.join(parts)) >= 8:
-                break
         candidate = '/'.join(p for p in parts if p)
         if candidate:
             return candidate
 
-    # 2) 兜底：去除固定 UI 文案后合并
+    # 3) 兜底：去除固定 UI 文案后合并
     fallback_parts = []
     for line in cleaned_lines:
         stripped = _strip_ui_noise(line)

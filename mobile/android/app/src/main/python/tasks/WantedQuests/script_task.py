@@ -102,9 +102,13 @@ class ScriptTask(WantedQuestsUiV2, WQExplore, SecretScriptTask, WantedQuestsAsse
                 sleep(1)
                 continue
             # 找到任务,执行
-            error_count = 0
             self.O_WQ_TEXT_ALL.area = area
-            self.execute_mission(self.O_WQ_TEXT_ALL, total - cu, number_challenge)
+            mission_res = self.execute_mission(self.O_WQ_TEXT_ALL, total - cu, number_challenge)
+            if mission_res is False:
+                error_count += 1
+                self.swipe(self.S_WQ_LIST_UP, interval=1)
+            else:
+                error_count = 0
             sleep(1.5)
 
         self.next_run()
@@ -421,27 +425,38 @@ class ScriptTask(WantedQuestsUiV2, WQExplore, SecretScriptTask, WantedQuestsAsse
             return tuple(result) if result[0] != -1 else None
 
         logger.hr('Start wanted quests')
-        while 1:
+        opened_mystery_popup = False
+        open_timer = Timer(20).start()
+        while not open_timer.reached():
             self.screenshot()
             if self.appear(self.I_TRACE_TRUE):
                 break
+            # 神秘妖怪详情卷轴弹窗没有「取消追踪」按钮(I_TRACE_TRUE)，而是右上角红叉(I_UI_BACK_RED)
+            if self.appear(self.I_UI_BACK_RED) and not self.appear(self.I_CHECK_EXPLORATION):
+                opened_mystery_popup = True
+                logger.info('[WQ][Mystery] 检测到神秘妖怪卷轴弹窗（右上角红叉），进入线索解析流程')
+                break
             if self.click(ocr, interval=1):
                 continue
-        if not self.appear(self.I_GOTO_1):
+
+        if opened_mystery_popup or not self.appear(self.I_GOTO_1):
             # 没有出现「前往」按钮时，通常是仅提供线索的神秘妖怪：查内置线索库自动刷对应御魂/探索关
             clue_text = self.wq2_detail_clue_text()
             if clue_text:
                 mystery_handled, is_unwanted = self._solve_mystery_quest(
-                    clue_text, max(1, num_want), close_detail=False
+                    clue_text,
+                    max(1, num_want),
+                    close_detail=False,
+                    close_red_popup=opened_mystery_popup,
                 )
                 if mystery_handled:
                     self.goto_page(page_exploration)
                     return True
                 if is_unwanted:
-                    self.ui_click(self.I_TRACE_TRUE, self.I_TRACE_FALSE)
+                    self._close_old_wq_detail(opened_mystery_popup)
                     return False
             logger.warning('This is a secret mission but not unlock')
-            self.ui_click(self.I_TRACE_TRUE, self.I_TRACE_FALSE)
+            self._close_old_wq_detail(opened_mystery_popup)
             return False
         # 跳过不想打的
         monster_name = self.O_WQ_MONSTER_TYPE.detect_text(self.device.image)
@@ -474,12 +489,29 @@ class ScriptTask(WantedQuestsUiV2, WQExplore, SecretScriptTask, WantedQuestsAsse
             logger.warning('The extreme case. The quest only needs to challenge one final boss, so skip it')
             self.want_strategy_excluding.append(info_wq_list[0])
 
+    def _close_old_wq_detail(self, opened_mystery_popup: bool) -> None:
+        """关闭旧版悬赏详情弹窗：神秘妖怪卷轴点右上角红叉，普通悬赏点取消追踪。"""
+        if opened_mystery_popup:
+            close_timer = Timer(8).start()
+            while not close_timer.reached():
+                self.screenshot()
+                if not self.appear(self.I_UI_BACK_RED):
+                    break
+                if self.appear_then_click(self.I_UI_BACK_RED, interval=1):
+                    continue
+            return
+        if self.appear(self.I_TRACE_TRUE):
+            self.ui_click(self.I_TRACE_TRUE, self.I_TRACE_FALSE)
+        elif self.appear(self.I_UI_BACK_RED):
+            self.ui_click_until_disappear(self.I_UI_BACK_RED)
+
     def _solve_mystery_quest(
         self,
         clue_text: str,
         num_want: int,
         *,
         close_detail: bool = True,
+        close_red_popup: bool = False,
     ) -> tuple[bool, bool]:
         """用内置神秘妖怪线索数据库解析线索并自动前往对应御魂/探索关刷怪。
 
@@ -513,6 +545,8 @@ class ScriptTask(WantedQuestsUiV2, WQExplore, SecretScriptTask, WantedQuestsAsse
         )
         if close_detail:
             self.wq2_close_detail()
+        elif close_red_popup:
+            self._close_old_wq_detail(opened_mystery_popup=True)
 
         if route.mode == 'orochi':
             ok = self._run_mystery_orochi(route.stage, runs)

@@ -56,6 +56,11 @@ O_WQ_DETAIL_SCAN = RuleOcr(
     roi=(0, 120, 1280, 520), area=(0, 120, 1280, 520),
     mode='Full', method='Default', keyword='', name='wq2_detail_scan')
 
+# 神秘妖怪卷轴弹窗右侧线索区（精准覆盖「神秘妖怪线索 / 线索1 / 线索2」，避开左侧竖排故事文干扰）
+O_WQ_MYSTERY_CLUE_SCAN = RuleOcr(
+    roi=(580, 260, 520, 280), area=(580, 260, 520, 280),
+    mode='Full', method='Default', keyword='', name='wq2_mystery_clue_scan')
+
 O_WQ_DETAIL_TITLE = RuleOcr(
     roi=(600, 148, 380, 44), area=(600, 148, 380, 44),
     mode='Single', method='Default', keyword='', name='wq2_detail_title')
@@ -395,25 +400,38 @@ class WantedQuestsUiV2:
         return (has_forward or has_clue) and has_progress
 
     def wq2_detail_clue_text(self, card_text: str = '') -> str:
-        """从当前详情弹窗 OCR 提取神秘妖怪线索原文（兼容新旧 UI）。"""
-        lines = []
-        try:
-            items = O_WQ_DETAIL_SCAN.detect_and_ocr(self.device.image) or []
-            # 按文本框从上到下、从左到右排序，保证「线索：」与续行顺序稳定
+        """从当前详情弹窗 OCR 提取神秘妖怪线索原文（兼容新旧 UI）。
+
+        优先扫描右侧线索专有区域 O_WQ_MYSTERY_CLUE_SCAN（避开卷轴左侧背景故事文干扰），
+        未命中时再回退扫整块详情区 O_WQ_DETAIL_SCAN。
+        """
+        def _scan_lines(ocr_rule) -> list[str]:
+            items = ocr_rule.detect_and_ocr(self.device.image) or []
+
             def _sort_key(item):
                 box = getattr(item, 'box', None)
                 if box and len(box) >= 3:
                     return (int(box[0][1]), int(box[0][0]))
                 return (0, 0)
 
+            out = []
             for item in sorted(items, key=_sort_key):
                 txt = str(getattr(item, 'ocr_text', '') or '').strip()
                 if txt:
-                    lines.append(txt)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning(f'[WQ][Mystery] detail OCR failed: {exc}')
+                    out.append(txt)
+            return out
 
-        clue = extract_clue_text(lines)
+        clue = ''
+        for rule in (O_WQ_MYSTERY_CLUE_SCAN, O_WQ_DETAIL_SCAN):
+            try:
+                lines = _scan_lines(rule)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(f'[WQ][Mystery] detail OCR ({rule.name}) failed: {exc}')
+                continue
+            clue = extract_clue_text(lines)
+            if clue:
+                break
+
         if not clue and card_text:
             clue = extract_clue_text([card_text])
         return clue

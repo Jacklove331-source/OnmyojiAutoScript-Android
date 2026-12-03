@@ -118,6 +118,26 @@ class MysteryLookupAndDisambiguationTests(unittest.TestCase):
         self.assertIsNotNone(match2)
         self.assertEqual(match2.entry.name, '天邪鬼青')
 
+        # 实机诊断日志 2026-12-03 22:10 真实 OCR 输出（鬼使白 0/6 卷轴弹窗）
+        real_phone_lines = [
+            '悬赏目标：击败6个神秘妖怪',
+            '0/6',
+            '神秘妖怪线索',
+            '线索1:冥界/白',
+            '|线索2:夺命',
+            '咨询助手',
+            '(击败1次神秘妖怪后显示该妖怪的发现地点)',
+        ]
+        clue3 = extract_clue_text(real_phone_lines)
+        self.assertEqual(clue3, '冥界/白/夺命')
+        match3 = lookup_mystery_clues(clue3)
+        self.assertIsNotNone(match3)
+        self.assertEqual(match3.entry.name, '鬼使白')
+        route3 = choose_best_route(match3.entry, num_want=6)
+        self.assertEqual(route3.mode, 'explore')
+        self.assertEqual(route3.stage, '第二十四章')
+        self.assertEqual(calc_runs(6, route3.per_run), 2)
+
     def test_rejects_generic_single_word_or_noise(self):
         for noisy in ('', '   ', '剑', '水', '风', '红', '0/3', '悬赏目标', '前往', '取消 追踪'):
             with self.subTest(noisy=noisy):
@@ -147,8 +167,8 @@ class MysteryRoutingPolicyTests(unittest.TestCase):
         gsh = lookup_mystery_clues('黑镰/短刀').entry
         route_gsh = choose_best_route(gsh, num_want=2)
         self.assertEqual(route_gsh.mode, 'explore')
-        self.assertEqual(route_gsh.stage, '第二十八章')
-        self.assertEqual(calc_runs(2, route_gsh.per_run), 2)
+        self.assertEqual(route_gsh.stage, '第二十四章')
+        self.assertEqual(calc_runs(2, route_gsh.per_run), 1)
 
 
 class WantedQuestsMysteryIntegrationTests(unittest.TestCase):
@@ -243,6 +263,33 @@ class WantedQuestsMysteryIntegrationTests(unittest.TestCase):
 
         task._run_mystery_orochi.assert_called_once_with('壹层', 2)
         task.next_run.assert_called_once()
+
+    def test_execute_mission_detects_red_close_mystery_scroll_without_trace_true(self):
+        """复现 2026-12-03 22:06 真机场景：旧版悬赏点开神秘妖怪弹窗没有 I_TRACE_TRUE，只有红叉 I_UI_BACK_RED。"""
+        from tasks.WantedQuests.script_task import ScriptTask
+
+        task = object.__new__(ScriptTask)
+        task.unwanted_boss_name_list = []
+        task.want_strategy_excluding = []
+        task.screenshot = mock.MagicMock()
+        task.click = mock.MagicMock(return_value=True)
+        task.goto_page = mock.MagicMock()
+        task._close_old_wq_detail = mock.MagicMock()
+        task._run_mystery_explore = mock.MagicMock(return_value=True)
+        task._run_mystery_orochi = mock.MagicMock(return_value=True)
+        task.wq2_detail_clue_text = mock.MagicMock(return_value='冥界/白/夺命')
+
+        def fake_appear(target):
+            if target is task.I_UI_BACK_RED:
+                return True
+            return False
+
+        task.appear = mock.MagicMock(side_effect=fake_appear)
+
+        res = task.execute_mission(ocr=object(), num_want=6, num_challenge=0)
+        self.assertTrue(res)
+        task._close_old_wq_detail.assert_called_once_with(opened_mystery_popup=True)
+        task._run_mystery_explore.assert_called_once_with('第二十四章', 2)
 
 
 if __name__ == '__main__':
