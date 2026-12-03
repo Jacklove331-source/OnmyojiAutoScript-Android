@@ -39,6 +39,18 @@ LOGIN_WIDTH, LOGIN_HEIGHT = 1280, 720
 LOGIN_TIMEOUT = 480.0
 CHARACTER_SELECT_LIMIT = 4
 REGION_SWITCH_POINT = (745, 526)
+# 标题页正下方「进入游戏」按钮中心（1280x720 坐标；1600x900 对应 (800, 745)），远离左上角「新区预约」小纸人。
+TITLE_ENTER_POINT = (640, 596)
+# 新区预约界面右上角红白 X 关闭按钮（1280x720 坐标）。
+NEW_SERVER_RESERVE_CLOSE_POINT = (1216, 48)
+NEW_SERVER_RESERVE_MARKERS = (
+    "预约必做", "暂未创建昵称", "暂未创建呢称", "萌新宝典", "萌新至典",
+    "前辈预约", "预召唤", "添加福利官", "预约组队",
+)
+TITLE_PAGE_ANCHORS = (
+    "适龄提示", "用户协议", "用戶协议", "隐私政策", "观看动画", "健康游戏忠告",
+)
+ENTER_GAME_TOKENS = ("进入游戏", "进入游", "通入游戏", "通入游", "入游戏")
 # 登录期只点「中性」按钮：取消/关闭/知道了 不会改账号状态，也不会替用户确认任何购买或加成。
 MODAL_DISMISS_TEXTS = ("取消", "关闭", "知道了", "返回")
 # 「是否打开大人之前被自动关闭的加成？」卷轴框的取消按钮中心（1280x720 坐标，实测 1920x1080 帧换算）。
@@ -301,6 +313,25 @@ def _saved_server_visible(results, frame, fallback_timeout: float) -> bool:
     return False
 
 
+def _is_new_server_reserve_page(texts: str) -> bool:
+    """识别误入的「新区预约」界面（含「预约必做/暂未创建昵称/萌新宝典」等），防止误判为已进游戏。"""
+    if not texts:
+        return False
+    return any(marker in texts for marker in NEW_SERVER_RESERVE_MARKERS)
+
+
+def _is_title_page_by_text(texts: str) -> bool:
+    """即使新开屏底图淹没花体「进入游戏」且模板失效，只要出现「切换/切換」+标题页锚点即可确认标题页。"""
+    if not texts:
+        return False
+    if any(tok in texts for tok in ENTER_GAME_TOKENS):
+        return True
+    has_switch = "切换" in texts or "切換" in texts
+    if has_switch and any(anchor in texts for anchor in TITLE_PAGE_ANCHORS):
+        return True
+    return False
+
+
 def _entry_point(png, frame, results):
     result = matcher.match("login_enter_game.png", png, scales=ENTER_SCALES)
     height, width = frame.shape[:2]
@@ -310,7 +341,7 @@ def _entry_point(png, frame, results):
             return cx, cy
     for item in results:
         cleaned = "".join(item.ocr_text.split())
-        if any(tok in cleaned for tok in ("进入游戏", "进入游", "通入游戏", "通入游", "入游戏")):
+        if any(tok in cleaned for tok in ENTER_GAME_TOKENS):
             x, y = _box_center(item.box)
             if 0.40 <= x / LOGIN_WIDTH <= 0.60 and 0.74 <= y / LOGIN_HEIGHT <= 0.87:
                 return _display_point((x, y), frame)
@@ -524,24 +555,33 @@ def ensure_logged_in(display: int, timeout: float = LOGIN_TIMEOUT, *, character:
             logger.warning("[mobile] login requires a user choice or account authentication")
             return False
 
-        has_enter_text = "进入游戏" in texts or "进入游" in texts
-        if has_enter_text:
-            # 标题页的「进入游戏」是花体大字（实测偶发被 OCR 读成「进入游线」），模板（I_LOGIN_8）
-            # 也会随新版本开屏底图漂移；只要 OCR 认出「进入游*」且存档区服名已核验，
-            # 即使模板没命中也能正常推进；
-            # 实测 2026-11-30：亮粉白开屏底图下区服名偶发完全被花瓣淹没，若同时稳定识别到
-            # 「进入游戏」+「切换」且持续 >= 18s（排除首帧加载抖动），放行进入/切角。
+        # 实测 2026-12-03：误点标题页左上方「新区预约」小纸人会进入带「预约必做/暂未创建昵称/萌新宝典/阴阳寮」的预约页；
+        # 必须优先识别并点右上角 X 退回标题页，严禁把它当成已进游戏。
+        if _is_new_server_reserve_page(texts):
+            checkpoint()
+            x, y = _display_point(NEW_SERVER_RESERVE_CLOSE_POINT, frame)
+            logger.warning(f"[mobile] detected new-server reservation page; tapping close X at {x},{y}")
+            bridge.display_tap(display, x, y)
+            static_since = time.monotonic()
+            time.sleep(2.0)
+            continue
+
+        title_by_text = _is_title_page_by_text(texts)
+        if title_by_text:
+            # 标题页的「进入游戏」是花体大字（新开屏底图下可能被读成「通入游戏」甚至完全漏读），模板（I_LOGIN_8）
+            # 也会随新版本开屏底图漂移；只要 OCR 认出「进入游*」或「切换/切換 + 适龄提示/隐私政策」，
+            # 且存档区服名已核验，即可直接进入或切角，绝不拖到 30s 冻结误点左上角「新区预约」。
             verified = _saved_server_visible(
                 results, view, min(3.0, max(0.0, deadline - time.monotonic())))
-            has_switch_btn = "切换" in texts
+            has_switch_btn = "切换" in texts or "切換" in texts
             if not verified and has_switch_btn:
                 if title_enter_seen_since is None:
                     title_enter_seen_since = time.monotonic()
                 elif time.monotonic() - title_enter_seen_since >= 18.0:
-                    logger.info("[mobile] 进入游戏+切换 stably visible for >=18s; treating saved server as ready")
+                    logger.info("[mobile] title+切换 stably visible for >=18s; treating saved server as ready")
                     verified = True
             if not verified:
-                logger.info("[mobile] 进入游戏 visible but the saved server is not verified yet")
+                logger.info("[mobile] title page visible but the saved server is not verified yet")
             elif not character_selected:
                 if region_opens >= 3:
                     logger.warning("[mobile] could not open the configured character picker")
@@ -562,20 +602,22 @@ def ensure_logged_in(display: int, timeout: float = LOGIN_TIMEOUT, *, character:
                 logger.warning("[mobile] enter-game attempt limit reached")
                 return False
             else:
-                tapped = False
+                target_pt = None
                 for item in results:
                     cleaned = "".join(item.ocr_text.split())
-                    if "进入游戏" in cleaned or "进入游" in cleaned:
-                        checkpoint()
-                        x, y = _display_point(_box_center(item.box), frame)
-                        enter_taps += 1
-                        logger.info(f"[mobile] tap 进入游戏 by OCR at {x},{y} ({enter_taps})")
-                        bridge.display_tap(display, x, y)
-                        time.sleep(6.0)
-                        tapped = True
+                    if any(tok in cleaned for tok in ENTER_GAME_TOKENS):
+                        target_pt = _display_point(_box_center(item.box), frame)
                         break
-                if tapped:
-                    continue
+                if target_pt is None:
+                    # 标题页已由「区服名+切换+适龄提示/隐私政策」确认，直接点正下方标准「进入游戏」按钮中心，
+                    # 绝不走冻结唤醒乱点 (550,419) 碰左上方「新区预约」。
+                    target_pt = _display_point(TITLE_ENTER_POINT, frame)
+                checkpoint()
+                enter_taps += 1
+                logger.info(f"[mobile] tap 进入游戏 at {target_pt[0]},{target_pt[1]} ({enter_taps})")
+                bridge.display_tap(display, target_pt[0], target_pt[1])
+                time.sleep(6.0)
+                continue
 
         if title:
             if _saved_server_visible(results, view, min(3.0, deadline - time.monotonic())):
@@ -690,10 +732,17 @@ def ensure_logged_in(display: int, timeout: float = LOGIN_TIMEOUT, *, character:
                         stall_logs += 1
                         logger.info(f"[mobile] stalled screen texts: {texts[:160]!r}")
                     if stall_taps == 1:
-                        point = _display_point(DIALOG_CANCEL_POINT, frame)
+                        # 标题页绝对不能点 DIALOG_CANCEL_POINT (550,419)，会精准点进「新区预约」小纸人
+                        if any(anchor in texts for anchor in TITLE_PAGE_ANCHORS) or "切换" in texts or "切換" in texts:
+                            point = _display_point(TITLE_ENTER_POINT, frame)
+                        else:
+                            point = _display_point(DIALOG_CANCEL_POINT, frame)
                     else:
                         point = _entry_point(png, frame, results) or _display_point(
-                            (LOGIN_WIDTH // 2, LOGIN_HEIGHT // 2), frame)
+                            TITLE_ENTER_POINT if any(anchor in texts for anchor in TITLE_PAGE_ANCHORS)
+                            else (LOGIN_WIDTH // 2, LOGIN_HEIGHT // 2),
+                            frame,
+                        )
                     checkpoint()
                     logger.warning(
                         f"[mobile] login screen frozen for {frozen:.0f}s "

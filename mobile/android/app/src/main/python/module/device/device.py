@@ -251,7 +251,7 @@ class Device:
             return True
         return False
 
-    def screenshot(self, timeout: float = 8.0):
+    def screenshot(self, timeout: float = 15.0):
         before = time.monotonic()
         checkpoint()
         if time.monotonic() - before > .3:

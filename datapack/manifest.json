@@ -1,12 +1,12 @@
 {
-  "version": "2026.12.02.212306",
+  "version": "2026.12.03.171252",
   "source": "mobile",
-  "note": "热更修复: 悬赏协作邀请弹窗降阈值+12s防卡死+OCR兜底处理；屏蔽AI纯白退出框模板误点进灯笼架且防AI模板死循环；容错标题页进入游戏OCR误识(通入游戏)",
-  "updated_at": "2026-12-02T21:23:06",
+  "note": "热更修复: 标题页识别切換+适龄提示直点正下方进入游戏(彻底杜绝误点新区预约)，误入新区预约自动点右上角X退出；金币妖怪容错OCR金市妖怪；截图等待放宽至15s扛住年兽匹配过场黑屏",
+  "updated_at": "2026-12-03T17:12:52",
   "file": "datapack/oas-patch.zip",
-  "size_bytes": 26551464,
+  "size_bytes": 26552272,
   "file_count": 3579,
-  "sha256": "0fd9dc0ff7cb8ab5f54c71aba9accb7b66260eb429d334fc51d85cafb2b5e5d2",
+  "sha256": "ecbd71e6c332c800b2f317808dd4ab50e3049d41a16ec5613eac39e678ae3620",
   "apk": {
     "version_name": "0.3.6",
     "build_number": 85,

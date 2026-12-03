@@ -216,6 +216,25 @@ class WantedPanelAndBridgeTests(unittest.TestCase):
         store.list_active = lambda: [{"name": "exit_game_dialog_cancel", "path": "nonexistent.png"}]
         self.assertIsNone(store.match_active(np.zeros((720, 1280, 3), dtype=np.uint8)))
 
+    def test_new_server_reserve_guard_and_gold_youkai_ocr_typo(self) -> None:
+        from oas_mobile import login as login_mod
+        from tasks.Component.GeneralRoom.general_room import GeneralRoom
+
+        # 1. 新区预约页（含「预约必做/暂未创建昵称/萌新宝典/阴阳寮」）必须识别为预约页，严禁误判为已进游戏
+        reserve_text = "暂未创建昵称开服时间12月9日预约必做添加福利官萌新宝典前辈预约组队商店阴阳寮式神预览"
+        self.assertTrue(login_mod._is_new_server_reserve_page(reserve_text))
+        self.assertFalse(login_mod._is_new_server_reserve_page("探索町中阴阳寮式神录"))
+
+        # 2. 标题页即使 OCR 漏读花体「进入游戏」，但读出「永远的平安京✿切換」+「适龄提示」仍判定标题页
+        title_text = "16+CADPA适龄提示永远的平安京✿切換,用戶协议与隐私政策扫码观看动画"
+        self.assertTrue(login_mod._is_title_page_by_text(title_text))
+        self.assertTrue(login_mod._is_title_page_by_text("通入游戏"))
+
+        # 3. 金币妖怪 OCR 误识为「金市妖怪」/「金中妖修」必须命中
+        self.assertTrue(GeneralRoom._match_zone_title("金币妖怪", "金市妖怪"))
+        self.assertTrue(GeneralRoom._match_zone_title("金币妖怪", "金中妖修"))
+        self.assertFalse(GeneralRoom._match_zone_title("金币妖怪", "石距"))
+
 
 if __name__ == "__main__":
     unittest.main()

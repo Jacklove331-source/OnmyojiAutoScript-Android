@@ -130,7 +130,7 @@ class GeneralRoom(BaseTask, GeneralRoomAssets):
         if name == '价悠的石距':
             return any(k in cleaned for k in ('价悠', '愤怒', '喷怒', '石距'))
         if name == '金币妖怪':
-            return any(k in cleaned for k in ('金币', '全币', '金中', '金和'))
+            return any(k in cleaned for k in ('金币', '金市', '全币', '全市', '金中', '金和', '币妖怪', '市妖怪'))
         if name == '经验妖怪':
             return '经验' in cleaned
         return False
@@ -169,13 +169,12 @@ class GeneralRoom(BaseTask, GeneralRoomAssets):
 
     def _select_mobile_gold_zone(self, position: tuple[int, int]) -> bool:
         # The list identifies the row, and this fixed title confirms the selection.
-        gold_titles = {'金币妖怪', '全币妖怪', '金和妖怪', '金币妖陸', '金中妖怪', '金中妖修'}
         retry = Timer(1.1).start()
         clicks = 0
         while True:
             self.screenshot()
             title = self.O_GR_ZONES_NAME.ocr(self.device.image) or ''
-            if ''.join(title.split()) in gold_titles:
+            if self._match_zone_title('金币妖怪', title):
                 return True
             if not retry.reached():
                 continue
