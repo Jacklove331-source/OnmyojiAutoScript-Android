@@ -17,10 +17,14 @@ from module.logger import logger
 from tasks.Component.Costume.config import MainType
 from tasks.Component.GeneralBattle.config_general_battle import GeneralBattleConfig
 from tasks.GameUi.page import page_main, page_exploration, page_shikigami_records
+from tasks.Exploration.base import Scene
+from tasks.Orochi.assets import OrochiAssets
+from tasks.Orochi.page import page_orochi
 from tasks.Secret.script_task import ScriptTask as SecretScriptTask
 from tasks.WantedQuests.assets import WantedQuestsAssets
 from tasks.WantedQuests.config import CooperationType, CooperationSelectMask
 from tasks.WantedQuests.explore import WQExplore, ExploreWantedBoss
+from tasks.WantedQuests.mystery_db import calc_runs, choose_best_route, lookup_mystery_clues
 from tasks.WantedQuests.ui_wq_v2 import WantedQuestsUiV2
 
 
@@ -171,6 +175,19 @@ class ScriptTask(WantedQuestsUiV2, WQExplore, SecretScriptTask, WantedQuestsAsse
                     continue
                 candidates.append((kind, row))
             if not candidates:
+                clue_text = self.wq2_detail_clue_text(card_text=card.get('text', ''))
+                num_want = max(1, (card['total'] or 1) - (card['current'] or 0))
+                if clue_text:
+                    mystery_handled, is_unwanted = self._solve_mystery_quest(
+                        clue_text, num_want, close_detail=True
+                    )
+                    if mystery_handled:
+                        handled += 1
+                        continue
+                    if is_unwanted:
+                        skipped_cards[card_key] = True
+                        self.wq2_close_detail()
+                        continue
                 logger.warning('[WQ] no supported route with a recognized count, skip to next card')
                 skipped_cards[card_key] = False
                 self.wq2_close_detail()
@@ -411,7 +428,18 @@ class ScriptTask(WantedQuestsUiV2, WQExplore, SecretScriptTask, WantedQuestsAsse
             if self.click(ocr, interval=1):
                 continue
         if not self.appear(self.I_GOTO_1):
-            # 如果没有出现 '前往'按钮， 那就是这个可能是神秘任务但是没有解锁
+            # 没有出现「前往」按钮时，通常是仅提供线索的神秘妖怪：查内置线索库自动刷对应御魂/探索关
+            clue_text = self.wq2_detail_clue_text()
+            if clue_text:
+                mystery_handled, is_unwanted = self._solve_mystery_quest(
+                    clue_text, max(1, num_want), close_detail=False
+                )
+                if mystery_handled:
+                    self.goto_page(page_exploration)
+                    return True
+                if is_unwanted:
+                    self.ui_click(self.I_TRACE_TRUE, self.I_TRACE_FALSE)
+                    return False
             logger.warning('This is a secret mission but not unlock')
             self.ui_click(self.I_TRACE_TRUE, self.I_TRACE_FALSE)
             return False
@@ -445,6 +473,202 @@ class ScriptTask(WantedQuestsUiV2, WQExplore, SecretScriptTask, WantedQuestsAsse
         except ExploreWantedBoss:
             logger.warning('The extreme case. The quest only needs to challenge one final boss, so skip it')
             self.want_strategy_excluding.append(info_wq_list[0])
+
+    def _solve_mystery_quest(
+        self,
+        clue_text: str,
+        num_want: int,
+        *,
+        close_detail: bool = True,
+    ) -> tuple[bool, bool]:
+        """用内置神秘妖怪线索数据库解析线索并自动前往对应御魂/探索关刷怪。
+
+        Returns:
+            (handled, is_unwanted_boss):
+            - (True, False): 已识别并成功执行刷关；
+            - (False, True): 命中用户黑名单 unwanted_boss_name_list，按黑名单跳过；
+            - (False, False): 线索未命中、无可用路线或刷关失败。
+        """
+        match = lookup_mystery_clues(clue_text)
+        if match is None:
+            logger.warning(f'[WQ][Mystery] 未在内置数据库匹配到神秘妖怪线索: {clue_text!r}')
+            return False, False
+
+        entry = match.entry
+        unwanted = {str(n).strip() for n in (self.unwanted_boss_name_list or ()) if str(n).strip()}
+        if entry.name in unwanted or any(alias in unwanted for alias in entry.aliases):
+            logger.warning(f'[WQ][Mystery] 神秘妖怪「{entry.name}」在黑名单中，跳过')
+            return False, True
+
+        route = choose_best_route(entry, num_want=num_want)
+        if route is None:
+            logger.warning(f'[WQ][Mystery] 神秘妖怪「{entry.name}」暂无可用自动路线')
+            return False, False
+
+        runs = calc_runs(num_want, route.per_run)
+        logger.info(
+            f'[WQ][Mystery] 线索={match.raw_clue!r} -> 识别为「{entry.name}」'
+            f'(命中={match.matched_clues})，需求={num_want}，'
+            f'执行路线={route.mode}/{route.stage} ({route.note}) x{runs} 局'
+        )
+        if close_detail:
+            self.wq2_close_detail()
+
+        if route.mode == 'orochi':
+            ok = self._run_mystery_orochi(route.stage, runs)
+            return ok, False
+        if route.mode == 'explore':
+            ok = self._run_mystery_explore(route.stage, runs)
+            return ok, False
+
+        logger.warning(f'[WQ][Mystery] 不支持的路线类型: {route.mode}')
+        return False, False
+
+    def _run_mystery_orochi(self, layer_name: str, runs: int) -> bool:
+        """前往八岐大蛇御魂指定层（壹层~拾层）单人速刷指定局数。"""
+        logger.info(f'[WQ][Mystery] 前往御魂「{layer_name}」单人刷 {runs} 局')
+        self.goto_page(page_orochi)
+
+        pos = self.list_find(OrochiAssets.L_LAYER_LIST, layer_name)
+        if not pos:
+            logger.warning(f'[WQ][Mystery] 御魂层列表未找到「{layer_name}」')
+            self.goto_page(page_main)
+            return False
+        self.device.click(x=pos[0], y=pos[1])
+        sleep(0.6)
+
+        # 尽量锁定阵容（6 秒超时，避免界面异常卡死）
+        lock_timer = Timer(6).start()
+        while not lock_timer.reached():
+            self.screenshot()
+            if self.appear(OrochiAssets.I_OROCHI_LOCK):
+                break
+            if self.appear_then_click(OrochiAssets.I_OROCHI_UNLOCK, interval=1):
+                continue
+
+        completed = 0
+        over_ghost = getattr(self, 'I_OVER_GHOST', None)
+        for idx in range(max(1, int(runs))):
+            wait_fire = Timer(25).start()
+            ready = False
+            while not wait_fire.reached():
+                self.screenshot()
+                if self.appear_then_click(OrochiAssets.I_PET_PRESENT, action=self.C_WIN_3, interval=1):
+                    continue
+                if over_ghost is not None and self.appear_then_click(over_ghost, interval=1):
+                    continue
+                if self.appear_then_click(self.I_REWARD, interval=1):
+                    continue
+                if self.appear(OrochiAssets.I_OROCHI_FIRE):
+                    ready = True
+                    break
+            if not ready:
+                logger.warning(f'[WQ][Mystery] 等待御魂挑战按钮超时（已完成 {completed}/{runs} 局）')
+                break
+
+            logger.info(f'[WQ][Mystery] 御魂「{layer_name}」第 {idx + 1}/{runs} 局开始')
+            fire_timer = Timer(12).start()
+            entered = False
+            while not fire_timer.reached():
+                self.screenshot()
+                if self.appear_then_click(OrochiAssets.I_OROCHI_FIRE, interval=1):
+                    continue
+                if not self.appear(OrochiAssets.I_OROCHI_FIRE):
+                    entered = True
+                    break
+            if not entered:
+                logger.warning(f'[WQ][Mystery] 点击御魂挑战按钮未进入战斗（第 {idx + 1}/{runs} 局）')
+                break
+
+            self.run_general_battle(config=self.battle_config)
+            completed += 1
+
+        # 退出御魂层页并返回主界面，便于悬赏面板继续扫描下一张卡
+        exit_timer = Timer(12).start()
+        while not exit_timer.reached():
+            self.screenshot()
+            if not (self.appear(OrochiAssets.I_FORM_TEAM) or self.appear(OrochiAssets.I_OROCHI_FIRE)):
+                break
+            if self.appear_then_click(self.I_UI_BACK_YELLOW, interval=1):
+                continue
+        self.goto_page(page_main)
+        logger.info(f'[WQ][Mystery] 御魂「{layer_name}」完成 {completed}/{runs} 局')
+        return completed > 0
+
+    def _run_mystery_explore(self, chapter_name: str, runs: int) -> bool:
+        """前往指定探索章节（第一章~第二十八章）单人清怪指定轮数，不修改用户持久化配置。"""
+        logger.info(f'[WQ][Mystery] 前往探索「{chapter_name}」刷 {runs} 轮')
+        exp_cfg = self.config.exploration.exploration_config
+        orig_level = exp_cfg.exploration_level
+        exp_cfg.exploration_level = chapter_name
+        finished_runs = 0
+        try:
+            self.open_expect_level()
+            total_timer = Timer(max(240, int(runs) * 180)).start()
+            search_fail_timer = Timer(3.2)
+            swipe_misses = 0
+
+            while not total_timer.reached():
+                scene = self.get_current_scene(reuse_screenshot=False)
+                if scene == Scene.ENTRANCE:
+                    if finished_runs >= runs:
+                        self.ui_click(self.I_UI_BACK_YELLOW, stop=self.I_CHECK_EXPLORATION, interval=3)
+                        break
+                    self.ui_click(self.I_E_EXPLORATION_CLICK, stop=self.I_E_SETTINGS_BUTTON)
+                    swipe_misses = 0
+                    search_fail_timer.reset()
+                    continue
+
+                if scene == Scene.WORLD:
+                    if finished_runs >= runs:
+                        break
+                    self.open_expect_level()
+                    continue
+
+                if scene == Scene.MAIN:
+                    if self.appear(self.I_BATTLE_REWARD):
+                        if self.ui_get_reward(self.I_BATTLE_REWARD):
+                            continue
+                    # 优先打首领，打完首领记 1 轮完成
+                    if self.appear(self.I_BOSS_BATTLE_BUTTON):
+                        if self.fire(self.I_BOSS_BATTLE_BUTTON):
+                            finished_runs += 1
+                            swipe_misses = 0
+                            logger.info(f'[WQ][Mystery] 探索「{chapter_name}」击败首领 ({finished_runs}/{runs})')
+                        continue
+                    # 神秘妖怪在探索图内是普通小怪，直接打普通战斗图标
+                    self.I_NORMAL_BATTLE_BUTTON.roi_back = (0, 0, 1279, 719)
+                    if self.appear(self.I_NORMAL_BATTLE_BUTTON):
+                        if self.fire(self.I_NORMAL_BATTLE_BUTTON):
+                            swipe_misses = 0
+                            search_fail_timer.reset()
+                        continue
+                    if not search_fail_timer.started():
+                        search_fail_timer.start()
+                    if search_fail_timer.reached():
+                        search_fail_timer.reset()
+                        swipe_misses += 1
+                        if swipe_misses >= 6 or self._match_end.stable(
+                            self.device.image, refresh_after_stable=True
+                        ):
+                            finished_runs += 1
+                            swipe_misses = 0
+                            logger.info(f'[WQ][Mystery] 探索「{chapter_name}」本轮清完 ({finished_runs}/{runs})')
+                            self.quit_explore()
+                            continue
+                        if self.swipe(self.S_SWIPE_BACKGROUND_RIGHT, interval=2.5):
+                            continue
+                    continue
+
+                if scene == Scene.BATTLE_PREPARE:
+                    self.ui_click_until_disappear(self.I_PREPARE_HIGHLIGHT, interval=0.5)
+                    continue
+        finally:
+            exp_cfg.exploration_level = orig_level
+
+        self.goto_page(page_main)
+        logger.info(f'[WQ][Mystery] 探索「{chapter_name}」完成 {finished_runs}/{runs} 轮')
+        return finished_runs > 0
 
     def _click_goto_any(self, goto, interval: float = 1.5) -> bool:
         """点「前往」。goto 可以是 RuleImage，也可以是 (x, y) 坐标（新 UI 用 OCR 定位）。"""

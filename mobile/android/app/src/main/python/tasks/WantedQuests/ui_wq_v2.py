@@ -16,6 +16,7 @@ from time import sleep
 from module.atom.ocr import RuleOcr
 from module.logger import logger
 from tasks.GameUi.page import page_main
+from tasks.WantedQuests.mystery_db import extract_clue_text, normalize_clue_text
 
 # ---------------------------------------------------------------- 面板
 O_WQ_PANEL_TITLE = RuleOcr(
@@ -373,21 +374,49 @@ class WantedQuestsUiV2:
     def wq2_detail_visible(self) -> bool:
         """详情弹窗判定。
 
-        桌面版标题是「悬赏目标」，手机当前版本是「自己击败XX」，所以两种都认；
-        再加一个结构化兜底：详情页一定同时有「前往」按钮和 a/b 进度。
+        桌面版标题是「悬赏目标」，手机当前版本是「自己击败XX」或「神秘妖怪」，所以都认；
+        再加结构化兜底：普通详情页有「前往 + a/b 进度」，神秘妖怪详情页有「线索/神秘妖怪 + a/b 进度」。
         """
-        text = wq2_normalize(O_WQ_DETAIL_TITLE.ocr(self.device.image))
-        if '悬赏目标' in text or '击败' in text:
+        text = normalize_clue_text(wq2_normalize(O_WQ_DETAIL_TITLE.ocr(self.device.image)))
+        if '悬赏目标' in text or '击败' in text or '神秘妖怪' in text or '线索' in text:
             return True
         try:
             items = O_WQ_DETAIL_SCAN.detect_and_ocr(self.device.image) or []
         except Exception:  # noqa: BLE001
             return False
-        joined = wq2_normalize(' '.join(str(getattr(item, 'ocr_text', '') or '')
-                                        for item in items))
+        joined = normalize_clue_text(wq2_normalize(
+            ' '.join(str(getattr(item, 'ocr_text', '') or '') for item in items)
+        ))
         has_forward = '前往' in joined
+        has_clue = ('线索' in joined) or ('神秘妖怪' in joined)
         has_progress = bool(re.search(r'\d+\s*/\s*\d+', joined))
-        return has_forward and has_progress
+        if '神秘妖怪' in joined and '线索' in joined:
+            return True
+        return (has_forward or has_clue) and has_progress
+
+    def wq2_detail_clue_text(self, card_text: str = '') -> str:
+        """从当前详情弹窗 OCR 提取神秘妖怪线索原文（兼容新旧 UI）。"""
+        lines = []
+        try:
+            items = O_WQ_DETAIL_SCAN.detect_and_ocr(self.device.image) or []
+            # 按文本框从上到下、从左到右排序，保证「线索：」与续行顺序稳定
+            def _sort_key(item):
+                box = getattr(item, 'box', None)
+                if box and len(box) >= 3:
+                    return (int(box[0][1]), int(box[0][0]))
+                return (0, 0)
+
+            for item in sorted(items, key=_sort_key):
+                txt = str(getattr(item, 'ocr_text', '') or '').strip()
+                if txt:
+                    lines.append(txt)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f'[WQ][Mystery] detail OCR failed: {exc}')
+
+        clue = extract_clue_text(lines)
+        if not clue and card_text:
+            clue = extract_clue_text([card_text])
+        return clue
 
     def wq2_goto_exploration(self, tries: int = 3) -> bool:
         """点新 UI 的「前往探索」直达探索页（不绕庭院），并校验探索页标志。"""
