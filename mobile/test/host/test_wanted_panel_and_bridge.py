@@ -278,6 +278,11 @@ class WantedPanelAndBridgeTests(unittest.TestCase):
         self.assertTrue(GameUi._is_netease_webview_overlay(webview))
         self.assertFalse(GameUi._is_netease_webview_overlay(np.zeros((720, 1280, 3), dtype=np.uint8)))
 
+        # 5. 登录守卫识别阴界之门/觉醒之塔等副本页面为已进游戏状态
+        from oas_mobile import login as login_mod
+        self.assertIn("阴界之门", login_mod.INGAME_MARKERS)
+        self.assertIn("觉醒之塔", login_mod.INGAME_MARKERS)
+
 
 if __name__ == "__main__":
     unittest.main()

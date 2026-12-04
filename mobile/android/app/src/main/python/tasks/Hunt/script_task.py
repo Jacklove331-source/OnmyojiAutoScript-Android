@@ -46,6 +46,13 @@ class ScriptTask(GameUi, GeneralBattle, GeneralInvite, SwitchSoul, HuntAssets):
             self.netherworld()
         sleep(1)
 
+        # 实测 2026-12-04：打完阴界之门/麒麟若停留在狩猎战大厅结束任务，下个任务的登录检测
+        # 可能会把非庭院页当成未进游戏而空转。结束后主动退回庭院收尾。
+        try:
+            self.goto_page(page_main)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f'[Hunt] return to page_main after battle failed: {exc}')
+
         self.plan_tomorrow_hunt()
         raise TaskEnd('Hunt')
 
