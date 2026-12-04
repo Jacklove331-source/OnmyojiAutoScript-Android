@@ -566,6 +566,16 @@ def ensure_logged_in(display: int, timeout: float = LOGIN_TIMEOUT, *, character:
             time.sleep(2.0)
             continue
 
+        # 实测 2026-12-04：误触进入网易内置 WebView「第三方共享个人信息清单」等网页，点右侧黑栏最下退出钮返回游戏
+        if ("第三方共享个人信息" in texts or "个人信息清单" in texts or "第三方SDK" in texts) and "进入游戏" not in texts:
+            checkpoint()
+            x, y = _display_point((1253, 680), frame)
+            logger.warning(f"[mobile] detected NetEase WebView page; tapping bottom-right exit at {x},{y}")
+            bridge.display_tap(display, x, y)
+            static_since = time.monotonic()
+            time.sleep(1.5)
+            continue
+
         title_by_text = _is_title_page_by_text(texts)
         if title_by_text:
             # 标题页的「进入游戏」是花体大字（新开屏底图下可能被读成「通入游戏」甚至完全漏读），模板（I_LOGIN_8）

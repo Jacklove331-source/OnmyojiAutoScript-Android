@@ -130,7 +130,10 @@ class GeneralRoom(BaseTask, GeneralRoomAssets):
         if name == '价悠的石距':
             return any(k in cleaned for k in ('价悠', '愤怒', '喷怒', '石距'))
         if name == '金币妖怪':
-            return any(k in cleaned for k in ('金币', '金市', '全币', '全市', '金中', '金和', '币妖怪', '市妖怪'))
+            return any(k in cleaned for k in (
+                '金币', '金市', '金巾', '全币', '全市', '全巾',
+                '金中', '金和', '币妖怪', '市妖怪', '巾妖怪', '币妖修', '市妖修', '巾妖修',
+            ))
         if name == '经验妖怪':
             return '经验' in cleaned
         return False

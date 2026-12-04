@@ -230,10 +230,53 @@ class WantedPanelAndBridgeTests(unittest.TestCase):
         self.assertTrue(login_mod._is_title_page_by_text(title_text))
         self.assertTrue(login_mod._is_title_page_by_text("通入游戏"))
 
-        # 3. 金币妖怪 OCR 误识为「金市妖怪」/「金中妖修」必须命中
+        # 3. 金币妖怪 OCR 误识为「金市妖怪」/「金中妖修」/「金巾妖修」必须命中
         self.assertTrue(GeneralRoom._match_zone_title("金币妖怪", "金市妖怪"))
         self.assertTrue(GeneralRoom._match_zone_title("金币妖怪", "金中妖修"))
+        self.assertTrue(GeneralRoom._match_zone_title("金币妖怪", "金巾妖修"))
+        self.assertFalse(GeneralRoom._match_zone_title("金币妖怪", "经验妖怪"))
         self.assertFalse(GeneralRoom._match_zone_title("金币妖怪", "石距"))
+
+    def test_batch_20261204_diag_fixes(self) -> None:
+        from datetime import timedelta
+        import types
+        import numpy as np
+        from module.ocr.sub_ocr import Duration
+        from tasks.GameUi.game_ui import GameUi
+        from tasks.KekkaiUtilize.script_task import ScriptTask as KekkaiTask
+
+        # 1. 结界寄养倒计时 03:59-31 -> 03:59:31
+        dur = object.__new__(Duration)
+        cleaned = dur.after_process("03:59-31")
+        self.assertEqual(cleaned, "03:59:31")
+        self.assertEqual(Duration.parse_time(cleaned), timedelta(hours=3, minutes=59, seconds=31))
+
+        # 2. 结界卡文字误识为 "hh +126" 时按图标名兜底识别为斗鱼 126
+        kt = object.__new__(KekkaiTask)
+        kt.screenshot = lambda: None
+        kt.device = types.SimpleNamespace(image=None)
+        kt.O_CARD_NUM = types.SimpleNamespace(ocr=lambda img: "hh +126")
+        kt.push_notify = lambda **kwargs: None
+        self.assertEqual(kt.check_card_num(expected_target="UTILIZE_U_FISH_5"), ("斗鱼", 126))
+
+        # 3. check_max_lv 在 _mobile_realm_controls_shifted()=True 时直接返回，不因 I_REALM_SHIN=False 死等
+        kt2 = object.__new__(KekkaiTask)
+        kt2.realm_goto_grown = lambda: None
+        kt2.detect_no_shikigami = lambda: False
+        kt2.screenshot = lambda: None
+        kt2._mobile_realm_controls_shifted = lambda: True
+        kt2.appear = lambda target: False
+        kt2.appear_multi_scale = lambda target: False
+        kt2.appear_then_click = lambda *a, **kw: False
+        kt2.check_max_lv()  # 不应死循环
+
+        # 4. 网易内置 WebView 极速像素检测（红顶 + 右黑栏 + 白正文）
+        webview = np.zeros((720, 1280, 3), dtype=np.uint8)
+        webview[0:100, 0:1220] = (180, 50, 50)
+        webview[120:700, 0:1220] = (250, 250, 250)
+        webview[:, 1225:1280] = (5, 5, 5)
+        self.assertTrue(GameUi._is_netease_webview_overlay(webview))
+        self.assertFalse(GameUi._is_netease_webview_overlay(np.zeros((720, 1280, 3), dtype=np.uint8)))
 
 
 if __name__ == "__main__":

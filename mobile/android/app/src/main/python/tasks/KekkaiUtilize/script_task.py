@@ -138,12 +138,18 @@ class ScriptTask(GameUi, ReplaceShikigami, KekkaiUtilizeAssets):
         while 1:
             self.screenshot()
 
-            if self._mobile_realm_controls_shifted() or (
-                    self.appear(self.I_REALM_SHIN) and self.appear_multi_scale(self.I_SHI_GROWN)):
+            # 移动端宽屏/新皮肤下结界按钮整体偏移，_mobile_realm_controls_shifted() 成立即确认已在结界页，
+            # 不能再二次强求未偏移的 I_REALM_SHIN（实测 2026-12-04 会因此卡死 3 分钟触发 GameStuckError）。
+            if self._mobile_realm_controls_shifted():
+                break
+            if self.appear(self.I_REALM_SHIN) and self.appear_multi_scale(self.I_SHI_GROWN):
                 self.screenshot()
                 if not self.appear(self.I_REALM_SHIN):
                     continue
                 break
+            # 若误入了「结界卡」弹窗（右上角红叉），先点红叉关掉再退回结界
+            if self.appear_then_click(self.I_UI_BACK_RED, interval=2.0):
+                continue
             if self.appear_then_click(self.I_UI_BACK_BLUE, interval=2.5):
                 continue
 
@@ -766,14 +772,14 @@ class ScriptTask(GameUi, ReplaceShikigami, KekkaiUtilizeAssets):
             logger.info((f'第{swipe_count}次滑动' if swipe_count > 0 else '初始界面') + f' | 检测到结界卡：{cards_list}')
 
             # 遍历所有结界卡（已按位置排序）
-            for _, _, area in cards:
+            for target_name, _, area in cards:
                 # 设置点击区域并获取结界卡详情
                 self.C_SELECT_CARD.roi_front = area
                 self.click(self.C_SELECT_CARD)
                 time.sleep(2)  # 等待结界卡详情加载
 
-                # 解析结界卡类型和数值
-                card_type, card_value = self.check_card_num()
+                # 解析结界卡类型和数值（把图标模板名作为 OCR 文字误识如 "hh +126" 的类型兜底）
+                card_type, card_value = self.check_card_num(expected_target=target_name)
 
                 # 跳过无效结界卡（类型未知或数值异常）
                 if card_type == 'unknown' or card_value <= 0 or card_type not in RESOURCE_CONFIG:
@@ -826,7 +832,7 @@ class ScriptTask(GameUi, ReplaceShikigami, KekkaiUtilizeAssets):
         self.device.click_record_clear()
         time.sleep(2)
 
-    def check_card_num(self) -> tuple[str, int]:
+    def check_card_num(self, expected_target: str | None = None) -> tuple[str, int]:
         """优化版数值提取方法，返回结界卡类型及对应数值"""
         self.screenshot()
         # OCR识别
@@ -839,9 +845,18 @@ class ScriptTask(GameUi, ReplaceShikigami, KekkaiUtilizeAssets):
         elif any(c in raw_text for c in ['勾', '玉']):
             card_type = '太鼓'
         else:
-            logger.warning(f'结界卡类型识别失败，原始内容: {raw_text}')
-            # self.push_notify(content=f'结界卡类型识别失败: {raw_text}')
-            return 'unknown', 0  # 未知类型返回0
+            # 实测 2026-12-04：移动端 OCR 常把「体力 +126」读成「hh +126」「*h +109」，
+            # 若已通过图标模板确认卡种且读出正数数值，直接用图标卡种兜底，不白白跳过高星卡。
+            upper_target = str(expected_target or '').upper()
+            if 'FISH' in upper_target and '+' in raw_text:
+                card_type = '斗鱼'
+                logger.info(f'结界卡文字误识({raw_text!r})，按图标 {expected_target} 兜底为斗鱼')
+            elif 'TAIKO' in upper_target and '+' in raw_text:
+                card_type = '太鼓'
+                logger.info(f'结界卡文字误识({raw_text!r})，按图标 {expected_target} 兜底为太鼓')
+            else:
+                logger.warning(f'结界卡类型识别失败，原始内容: {raw_text}')
+                return 'unknown', 0  # 未知类型返回0
 
         # 提取纯数字部分（兼容带+号的情况，如+100）
         cleaned = re.sub(r'[^\d+]', '', raw_text)  # 保留数字和加号

@@ -312,6 +312,18 @@ class ScriptTask(GeneralBattle, GeneralInvite, GeneralBuff, GeneralRoom, GameUi,
                 continue
 
             if not is_in_evozone():
+                # 实测 2026-12-04：觉醒单人战后偶发退回外层「觉醒之塔」选麒麟页面，
+                # 若检测到四个麒麟入口之一可见，自动重新进入当前配置的麒麟层继续刷，避免干等 5 分钟卡死。
+                if (self.appear(self.I_FIRE_KIRIN)
+                        or self.appear(self.I_WIND_KIRIN)
+                        or self.appear(self.I_WATER_KIRIN)
+                        or self.appear(self.I_LIGHTNING_KIRIN)):
+                    logger.warning('EvoZone returned to Kirin selection page, re-entering layer')
+                    self.evozone_enter()
+                    self.check_layer(layer)
+                    self.check_lock(self.config.evo_zone.general_battle_config.lock_team_enable)
+                    ap_supply_check.reset()
+                    continue
                 # 实测 2026-11-30：体力耗尽点击挑战会弹出「体力补给推荐」（60 勾玉买体力），
                 # 绝不购买，点右上角 X (1188, 82) 关闭并体面结束本次觉醒任务。
                 if ap_supply_check.reached():

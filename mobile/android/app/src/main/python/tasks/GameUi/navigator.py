@@ -784,6 +784,40 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
         ))
 
     @staticmethod
+    def _is_netease_webview_overlay(image) -> bool:
+        """极速像素预筛（<0.2ms）：检测网易内置 WebView 网页（如「第三方共享个人信息清单」）。
+
+        特征（实测 2026-12-04 真机截图）：
+        - 顶部红底横幅 (top_red >= 0.45，正样本 0.986 / 负样本 <= 0.069)
+        - 右侧纯黑功能栏 (bar_black >= 0.70，正样本 0.984 / 负样本 <= 0.085)
+        - 中部纯白正文区 (body_white >= 0.65，正样本 0.899 / 负样本 <= 0.004)
+        """
+        if image is None or not hasattr(image, 'shape') or len(image.shape) < 3:
+            return False
+        h, w = int(image.shape[0]), int(image.shape[1])
+        if h < 620 or w < 1275:
+            return False
+        try:
+            top = image[10:80, 200:1000]
+            r = top[:, :, 0].astype(int)
+            g = top[:, :, 1].astype(int)
+            b = top[:, :, 2].astype(int)
+            top_red = float(((r > 120) & ((r - g) > 40) & ((r - b) > 40)).mean())
+            if top_red < 0.45:
+                return False
+
+            bar = image[100:600, 1235:1275]
+            bar_black = float(((bar[:, :, 0] < 30) & (bar[:, :, 1] < 30) & (bar[:, :, 2] < 30)).mean())
+            if bar_black < 0.70:
+                return False
+
+            body = image[180:550, 100:1150]
+            body_white = float(((body[:, :, 0] > 235) & (body[:, :, 1] > 235) & (body[:, :, 2] > 235)).mean())
+            return body_white >= 0.65
+        except Exception:  # noqa: BLE001
+            return False
+
+    @staticmethod
     def _has_ap_supply_close_red_badge(image) -> bool:
         """极速像素预筛（<0.1ms）：检测「体力补给推荐」右上角红底白叉圆钮 (1188, 82)。
 
@@ -918,6 +952,15 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
                 self._record_unknown_close_event("android_exit_cancel")
                 time.sleep(0.8)
                 return True
+
+        # 实测 2026-12-04：误点进入网易内置 WebView（如「第三方共享个人信息清单」），
+        # 用极速像素预筛秒判并点击右侧黑栏最下方退出按钮 (1253, 680) 回到游戏。
+        if not self.device.is_desktop and GameUi._is_netease_webview_overlay(getattr(self.device, 'image', None)):
+            logger.warning("Detected NetEase built-in WebView overlay; tapping bottom-right exit (1253, 680)")
+            self.device.click(1253, 680, control_name="UI_NETEASE_WEBVIEW_EXIT")
+            self._record_unknown_close_event("netease_webview_exit")
+            time.sleep(0.8)
+            return True
 
         # 实测 2026-12-02：好友悬赏协作邀请弹窗可能因缩放分数略低于 0.8 未被 _burst 捕获，
         # 未知页阶段优先用模板+OCR 兜底处理，避免整任务被邀请框挡住卡死。

@@ -185,6 +185,8 @@ class Duration(Single):
         result = result.replace('I', '1').replace('D', '0').replace('S', '5')
         result = result.replace('o', '0').replace('l', '1').replace('O', '0')
         result = result.replace('B', '8').replace('：', ':').replace(' ', '').replace('.', ':')
+        # 实测移动端结界寄养倒计时 OCR 常将冒号误识别为连字符/逗号（如 03:59-31）
+        result = result.replace('-', ':').replace('—', ':').replace(';', ':').replace(',', ':')
         result = super().after_process(result)
         return result
 
