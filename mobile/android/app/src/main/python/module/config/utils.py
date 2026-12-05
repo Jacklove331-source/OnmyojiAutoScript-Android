@@ -69,13 +69,15 @@ def read_file(file: str):
             logger.warning(f'Unsupported config file extension: {ext}')
             return {}
 
-def write_file(file: str, data):
+def write_file(file: str, data, *, overwrite=True, prepare=None):
     """
     Write data into a file, supports both .yaml and .json format.
 
     Args:
         file (str):
         data (dict, list):
+        overwrite (bool): Allow replacing an existing destination.
+        prepare: Optional callback to merge JSON data while holding the file lock.
     """
     folder = os.path.dirname(file)
     if not os.path.exists(folder):
@@ -84,6 +86,9 @@ def write_file(file: str, data):
     _, ext = os.path.splitext(file)
     lock = FileLock(f"{file}.lock")
     with lock:
+        if not overwrite and os.path.lexists(file):
+            raise FileExistsError(file)
+        # 配置写入方共用文件锁。锁内已检查重名，可用原子重命名避开 Android 的硬链接限制。
         logger.debug(f'write: {file}')
         if ext == '.yaml':
             with atomic_write(file, overwrite=True, encoding='utf-8', newline='') as f:
@@ -94,6 +99,9 @@ def write_file(file: str, data):
                     yaml.safe_dump(data, f, default_flow_style=False, encoding='utf-8', allow_unicode=True,
                                    sort_keys=False)
         elif ext == '.json':
+            if prepare is not None and os.path.exists(file):
+                with open(file, encoding='utf-8') as current:
+                    data = prepare(json.load(current), data)
             with atomic_write(file, overwrite=True, encoding='utf-8', newline='') as f:
                 s = json.dumps(data, indent=2, ensure_ascii=False, sort_keys=False, default=str)
                 f.write(s)

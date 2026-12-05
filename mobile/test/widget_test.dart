@@ -1,9 +1,9 @@
 // The Flutter starter counter test is replaced by actual OAS home-page behavior.
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oasx/ui/api.dart';
 import 'package:oasx/ui/pages/home.dart';
@@ -170,17 +170,35 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('home page displays waiting Shizuku banner with action button',
+  testWidgets('庭院发起 Shizuku 授权并刷新等待状态',
       (WidgetTester tester) async {
     final HomeAdapter adapter = HomeAdapter(
       running: true,
       waitingShizuku: true,
       shizukuReady: false,
     );
+    const MethodChannel channel = MethodChannel('oasx/system');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(channel, (MethodCall call) async {
+      calls.add(call.method);
+      if (calls.length == 1) return 'denied';
+      adapter.shizukuReady = true;
+      adapter.waitingShizuku = false;
+      return 'granted';
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
     await showHome(tester, adapter: adapter);
-    expect(find.text('等待 Shizuku 启动'), findsOneWidget);
-    expect(find.text('打开Shizuku'), findsOneWidget);
+    expect(find.text('等待 Shizuku 就绪'), findsOneWidget);
     expect(find.text('等Shizuku'), findsOneWidget);
+    await tester.tap(find.text('处理授权'));
+    await tester.pumpAndSettle();
+    expect(find.text('等待 Shizuku 就绪'), findsOneWidget);
+    await tester.tap(find.text('处理授权'));
+    await tester.pumpAndSettle();
+    expect(calls, <String>['requestShizukuPermission', 'requestShizukuPermission']);
+    expect(find.text('等待 Shizuku 就绪'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

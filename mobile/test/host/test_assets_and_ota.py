@@ -293,14 +293,14 @@ class TestOtaUpdater(unittest.TestCase):
             self.assertFalse(bad2["ok"])
 
             # 3. Valid v1 apply -> overlay activated
-            ok1 = ota_updater.apply_update(ws, zip_bytes=z1, manifest={"version": "2026.11.25.01", "sha256": sha1, "file": "datapack/oas-patch.zip"})
+            ok1 = ota_updater.apply_update(ws, zip_bytes=z1, manifest={"version": "2026.12.06.01", "sha256": sha1, "file": "datapack/oas-patch.zip"})
             self.assertTrue(ok1["ok"])
-            self.assertEqual(ok1["installed_version"], "2026.11.25.01")
+            self.assertEqual(ok1["installed_version"], "2026.12.06.01")
             self.assertEqual(sys.path[0], str(Path(ws) / "ota_overlay"))
 
             # 4. Valid v2 apply -> rollback restores v1
             z2, sha2 = self._make_zip({"tasks/test_mod.py": b"VAL = 2\n"})
-            ok2 = ota_updater.apply_update(ws, zip_bytes=z2, manifest={"version": "2026.11.25.02", "sha256": sha2, "file": "datapack/oas-patch.zip"})
+            ok2 = ota_updater.apply_update(ws, zip_bytes=z2, manifest={"version": "2026.12.06.02", "sha256": sha2, "file": "datapack/oas-patch.zip"})
             self.assertTrue(ok2["ok"])
             self.assertEqual((Path(ws) / "ota_overlay" / "tasks" / "test_mod.py").read_text(), "VAL = 2\n")
 
@@ -401,6 +401,27 @@ class TestOtaUpdater(unittest.TestCase):
         from oas_mobile import asset_monitor as _restored  # noqa: F401
         self.assertIsNotNone(_restored)
 
+    def test_bundled_patch_does_not_override_apk_on_same_build(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as ws:
+            overlay = Path(ws) / "ota_overlay"
+            overlay.mkdir()
+            version = ota_updater.BUNDLED_PATCH_VERSION
+            payload, sha = self._make_zip({"module/config/config_model.py": b"OLD = 1\n"})
+            manifest = {"version": version, "sha256": sha, "apk_build": 85}
+            (overlay / "applied_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            with patch.object(ota_updater, "_current_build_number", return_value=85):
+                self.assertFalse(ota_updater.activate_overlay(ws)["active"])
+                self.assertNotIn(str(overlay), sys.path)
+                self.assertTrue(overlay.is_dir())
+                status = ota_updater.get_status(ws)
+                self.assertFalse(status["active"])
+                self.assertEqual(status["installed_version"], version)
+                with patch.object(ota_updater, "_download_bytes", return_value=json.dumps(manifest).encode()):
+                    self.assertFalse(ota_updater.check_update(ws)["has_update"])
+                self.assertFalse(ota_updater.apply_update(ws, zip_bytes=payload, manifest=manifest)["ok"])
+
     def test_activate_overlay_invalidates_stale_overlay_after_apk_upgrade(self):
         # 覆盖安装更高 build 的 APK 后，旧 APK 时期下载的热更包自动停用，不盖住新 APK 内置代码
         from unittest.mock import patch
@@ -411,7 +432,7 @@ class TestOtaUpdater(unittest.TestCase):
                 ok = ota_updater.apply_update(
                     ws,
                     zip_bytes=z1,
-                    manifest={"version": "2026.11.26.100000", "sha256": sha1, "file": "datapack/oas-patch.zip"},
+                    manifest={"version": "2026.12.06.100000", "sha256": sha1, "file": "datapack/oas-patch.zip"},
                 )
                 self.assertTrue(ok["ok"])
             # 升级到 build 82 后重新激活，旧覆盖层应自动失效并挪到 prev

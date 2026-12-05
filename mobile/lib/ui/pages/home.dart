@@ -1,11 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../api.dart';
 import '../avatar_picker.dart';
 import '../shell.dart';
+import '../system_ui.dart';
 import '../task_names.dart';
 import '../widgets.dart';
 import 'assets_card.dart';
@@ -28,8 +28,6 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  static const MethodChannel _systemChannel = MethodChannel('oasx/system');
-
   OasApi get _api => widget.api ?? OasApi.i;
   Map<String, dynamic>? _health;
   Map<String, dynamic>? _state;
@@ -245,20 +243,11 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Future<void> _openShizuku() async {
-    try {
-      final bool? ok = await _systemChannel.invokeMethod<bool>(
-        'open',
-        <String, String>{'page': 'shizuku'},
-      );
-      if (!mounted) return;
-      if (ok != true) {
-        OasToast.show(context, '未找到 Shizuku，请先安装并启动 Shizuku');
-      }
-    } catch (_) {
-      if (!mounted) return;
-      OasToast.show(context, '请手动打开 Shizuku，启动后将自动拉起游戏');
-    }
+  Future<void> _requestShizukuPermission() async {
+    final String? message = await OasSystem.requestShizukuPermission();
+    if (!mounted) return;
+    if (message != null) OasToast.show(context, message);
+    await _load(silent: true);
   }
 
   String get _planLine {
@@ -778,7 +767,7 @@ class _HomePageState extends State<HomePage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(
-                    '等待 Shizuku 启动',
+                    '等待 Shizuku 就绪',
                     style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w700,
@@ -789,7 +778,7 @@ class _HomePageState extends State<HomePage> {
                   Text(
                     reason.isNotEmpty
                         ? reason
-                        : '请先打开并启动 Shizuku，就绪后将自动拉起游戏继续托管',
+                        : '请启动 Shizuku 并完成授权，就绪后将自动继续托管',
                     style: TextStyle(fontSize: 11, color: p.inkSoft),
                   ),
                 ],
@@ -797,9 +786,9 @@ class _HomePageState extends State<HomePage> {
             ),
             const SizedBox(width: 8),
             OasPill(
-              text: '打开Shizuku',
+              text: '处理授权',
               color: p.vermilion,
-              onTap: _openShizuku,
+              onTap: _requestShizukuPermission,
             ),
           ],
         ),
