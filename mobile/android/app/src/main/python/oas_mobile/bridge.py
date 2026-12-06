@@ -16,6 +16,7 @@ from module.logger import logger
 
 _JAVA_IMPORT_ERROR = None
 DEFAULT_TARGET_PACKAGE = os.environ.get("OAS_TARGET_PACKAGE", "com.netease.onmyoji")
+_PREFERRED_TARGET_PACKAGE = os.environ.get("OAS_TARGET_PACKAGE", "")
 _TARGET_PACKAGE = DEFAULT_TARGET_PACKAGE
 
 try:  # 只有在 Android(Chaquopy) 里才存在 java 模块
@@ -122,14 +123,52 @@ def foreground_package() -> str:
     return foreground_via_shell()
 
 
-def set_target_package(package: str) -> None:
-    """设置目标游戏包名（默认阴阳师），用于判断「游戏是否在前台」。"""
-    global _TARGET_PACKAGE
+def set_target_package(package: str, *, remember: bool = True) -> None:
+    """更新当前目标，只有显式设置才作为后续自动识别的偏好。"""
+    global _TARGET_PACKAGE, _PREFERRED_TARGET_PACKAGE
     _TARGET_PACKAGE = str(package or DEFAULT_TARGET_PACKAGE)
+    if remember:
+        _PREFERRED_TARGET_PACKAGE = str(package or "")
 
 
 def target_package() -> str:
     return _TARGET_PACKAGE
+
+
+def resolve_task_package(configured: str, *, desktop_imported: bool = False) -> str:
+    """为一次任务选择本机可启动的客户端。"""
+    from tasks.Script.config_device import PackageName
+
+    def launchable(package: str) -> bool:
+        return bool(_SHIZUKU.resolveLauncherActivity(package))
+
+    if _SHIZUKU is None:
+        raise RuntimeError(unavailable_reason())
+    try:
+        if configured != PackageName.AUTO.value:
+            if launchable(configured):
+                return configured
+        elif _PREFERRED_TARGET_PACKAGE and launchable(_PREFERRED_TARGET_PACKAGE):
+            return _PREFERRED_TARGET_PACKAGE
+
+        # 导入配置可能带有电脑上安装的客户端。明确在手机上选过的包名应优先报错。
+        choices = []
+        if desktop_imported or configured == PackageName.AUTO.value:
+            choices = [option.value for option in PackageName
+                       if option is not PackageName.AUTO and option.value != configured
+                       and launchable(option.value)]
+    except Exception as error:  # noqa: BLE001
+        raise RuntimeError("无法查询手机上的游戏客户端，请检查 Shizuku 是否已启动并授权") from error
+
+    if len(choices) == 1:
+        return choices[0]
+    if len(choices) > 1:
+        raise RuntimeError("检测到多个可启动的阴阳师客户端，请在当前配置的「游戏客户端」中指定渠道")
+    if not shizuku_available():
+        raise RuntimeError(unavailable_reason())
+    if configured != PackageName.AUTO.value:
+        raise RuntimeError(f"当前配置指定的客户端不可启动（{configured}），请核对手机安装的渠道")
+    raise RuntimeError("手机上未找到可启动的阴阳师客户端，请检查游戏是否已安装并启用")
 
 
 def is_target_foreground() -> bool:
@@ -428,7 +467,8 @@ def game_running(package: str | None = None) -> bool:
         return False
     try:
         result = _SHIZUKU.exec(f"pidof {package}", 5000)
-        if _shell_output(result).strip():
+        pids = _shell_output(result).split()
+        if _shell_code(result) == 0 and pids and all(pid.isdecimal() for pid in pids):
             return True
         ps_res = _SHIZUKU.exec(f"ps -A -o NAME | grep -F {package}", 5000)
         for line in _shell_output(ps_res).splitlines():
@@ -446,21 +486,22 @@ def ensure_game_started(package: str | None = None, timeout: float = 40.0) -> bo
     要么命中「直接往虚拟屏上 am start」那条分支（阴阳师会拒绝在副屏渲染），
     要么等 25 s 超时 → 用户看到的现象就是「点了开始托管，游戏不自己起来，然后登录干等到超时」
     （实测 2026-07-xx 与 2026-11-22 都出现过）。
-    这里先用 monkey 拉起默认入口，再等 `pidof` 出现；已经在跑就直接返回。
+    这里在主屏打开包的启动组件。系统拒绝启动时立即返回，受理后再等进程。
     """
+    from .runtime import checkpoint
+
     if _SHIZUKU is None:
         return False
     package = package or target_package()
     if game_running(package):
         return True
     logger.info(f"[mobile] {package} not running, launching it on the main display")
-    try:
-        _SHIZUKU.exec(
-            f"monkey -p {package} -c android.intent.category.LAUNCHER 1", 15000)
-    except Exception as error:  # noqa: BLE001
-        logger.warning(f'[mobile] launch {package} failed: {error!r}')
-    deadline = time.time() + max(5.0, float(timeout))
-    while time.time() < deadline:
+    if not display_launch(package, -1):
+        logger.warning(f'[mobile] Android could not open the launcher for {package}')
+        return False
+    deadline = time.monotonic() + max(5.0, float(timeout))
+    while time.monotonic() < deadline:
+        checkpoint()
         if game_running(package):
             logger.info(f'[mobile] {package} launched')
             # 给它一点时间画出首帧，再搬屏

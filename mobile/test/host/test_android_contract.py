@@ -67,6 +67,29 @@ class DeviceTests(unittest.TestCase):
         self.module = load_file('mobile_device_under_test', ROOT / 'module/device/device.py')
         self.device = self.module.Device()
 
+    def test_restart_keeps_resolved_client_and_skips_second_move_after_launch_failure(self):
+        from unittest.mock import Mock, patch
+
+        self.bridge.resolve_task_package = Mock(return_value='test.phone')
+        self.bridge.set_target_package = Mock()
+        self.bridge.display_ensure_app = Mock(return_value=-1)
+        self.bridge.ensure_game_started = Mock(return_value=False)
+        config = types.SimpleNamespace(
+            desktop_imported=True,
+            script=types.SimpleNamespace(device=types.SimpleNamespace(package_name='test.desktop')),
+        )
+        device = self.module.Device(config)
+        with patch('oas_mobile.shizuku_exec.exec_shell') as shell:
+            device.app_stop()
+            shell.assert_called_once_with('am force-stop test.phone')
+        self.bridge.target_package = lambda: 'test.other'
+        with self.assertRaisesRegex(RuntimeError, '主屏启动游戏失败.*test.phone'):
+            device.app_start()
+        self.bridge.resolve_task_package.assert_called_once_with('test.desktop', desktop_imported=True)
+        self.bridge.set_target_package.assert_called_once_with('test.phone', remember=False)
+        self.bridge.display_ensure_app.assert_called_once_with('test.phone')
+        self.bridge.ensure_game_started.assert_called_once_with('test.phone')
+
     def test_screenshot_decodes_real_rgb_and_increments_frame(self):
         import cv2
         import numpy as np

@@ -301,6 +301,55 @@ class OasApi {
     return <String>[];
   }
 
+  /// 原样上传文件字节；编码与配置校验统一交给服务端，不自动重试写入。
+  Future<Map<String, dynamic>> importConfig(
+      String fileName, Uint8List bytes) async {
+    const String failed = '导入配置失败，请稍后重试';
+    if (bytes.length > 4 * 1024 * 1024) {
+      return <String, dynamic>{'ok': false, 'error': '配置文件不能超过 4 MiB'};
+    }
+    try {
+      final Response<String> response = await _dio.post<String>(
+        '/config/import',
+        queryParameters: <String, dynamic>{'file_name': fileName},
+        // 用流避免 Dio 把 Uint8List 当作 JSON 数组编码。
+        data: Stream<List<int>>.fromIterable(<List<int>>[bytes]),
+        options: Options(
+          contentType: 'application/octet-stream',
+          headers: <String, dynamic>{Headers.contentLengthHeader: bytes.length},
+          responseType: ResponseType.plain,
+          validateStatus: (int? status) =>
+              status == 200 || status == 400 || status == 413 || status == 500,
+        ),
+      );
+      if (response.statusCode == 413) {
+        return <String, dynamic>{'ok': false, 'error': '配置文件不能超过 4 MiB'};
+      }
+      if (response.statusCode == 400) {
+        return <String, dynamic>{'ok': false, 'error': '配置文件无效，请选择有效的 JSON 配置'};
+      }
+      if (response.statusCode != 200) {
+        return <String, dynamic>{'ok': false, 'error': failed};
+      }
+      final Object? decoded = jsonDecode(response.data ?? '');
+      if (decoded is Map<String, dynamic> &&
+          decoded['ok'] == true &&
+          decoded['config_name'] is String &&
+          _validConfigName(decoded['config_name'] as String) &&
+          decoded['enabled_tasks'] is List &&
+          (decoded['enabled_tasks'] as List).every((Object? v) => v is String) &&
+          decoded['configs'] is List &&
+          (decoded['configs'] as List).every((Object? v) => v is String) &&
+          (decoded['configs'] as List).contains(decoded['config_name']) &&
+          decoded['renamed'] is bool) {
+        return decoded;
+      }
+    } catch (_) {
+      // 不向界面或日志泄漏异常、文件内容和服务端原始响应。
+    }
+    return <String, dynamic>{'ok': false, 'error': failed};
+  }
+
   /// 当前选中的配置名（启动托管/跑任务时带给后端）。
   final ValueNotifier<String> _activeConfig = ValueNotifier<String>('oas1');
   bool _savingActiveConfig = false;

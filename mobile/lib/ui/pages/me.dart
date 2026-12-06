@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import '../avatar_picker.dart';
 import '../avatar_store.dart';
+import '../config_picker.dart';
 import '../safety.dart';
 import '../system_ui.dart';
 import '../widgets.dart';
@@ -21,7 +22,7 @@ class MePage extends StatefulWidget {
   State<MePage> createState() => _MePageState();
 }
 
-class _MePageState extends State<MePage> {
+class _MePageState extends State<MePage> with WidgetsBindingObserver {
   Map<String, dynamic>? _health;
   Map<String, dynamic>? _state;
   Map<String, dynamic>? _ai;
@@ -32,6 +33,7 @@ class _MePageState extends State<MePage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
     // 头像由 OasAvatarStore 单例在启动时读盘，本页只订阅它的 state，
     // 所以「我的」页与庭院账户卡永远是同一张头像。
@@ -39,6 +41,17 @@ class _MePageState extends State<MePage> {
     OasSafety.i.load().then((_) {
       if (mounted) setState(() {});
     });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _load();
   }
 
   Future<void> _load() async {
@@ -454,7 +467,7 @@ class _MePageState extends State<MePage> {
         (
           title: 'Shizuku',
           subtitle: shz.binder
-              ? (shz.permission ? '后台虚拟屏 + 直连点击（${shz.backend}）' : '服务在跑，但本 App 未授权')
+              ? (shz.permission ? '后台虚拟屏 + 直连点击（${shz.backend}）' : '点按发起 Shizuku 授权')
               : '服务没启动，点开 Shizuku 点「启动」',
           status: shzOk ? '已授权' : (shz.binder ? '待授权' : '未启动'),
           ok: shzOk,
@@ -546,13 +559,15 @@ class _MePageState extends State<MePage> {
                         OasToast.show(context, '${rows[i].title}：已就绪');
                         return;
                       }
-                      final String page = switch (rows[i].title) {
-                        'Shizuku' => 'shizuku',
-                                      '后台保活' => 'notification',
-                        _ => '',
-                      };
-                      if (page.isEmpty) return;
-                      final bool opened = await OasSystem.open(page);
+                      if (rows[i].title == 'Shizuku') {
+                        final String? message = await OasSystem.requestShizukuPermission();
+                        if (!context.mounted) return;
+                        if (message != null) OasToast.show(context, message);
+                        await _load();
+                        return;
+                      }
+                      if (rows[i].title != '后台保活') return;
+                      final bool opened = await OasSystem.open('notification');
                       if (!context.mounted) return;
                       OasToast.show(
                         context,
@@ -624,56 +639,39 @@ class _MePageState extends State<MePage> {
     OasToast.show(context, '已设置：${OasSafety.i.label}');
   }
 
+  bool _pickingConfig = false;
+
   Future<void> _pickConfig() async {
-    final List<String> names = await OasApi.i.configList();
-    if (!mounted) return;
-    if (names.isEmpty) {
-      OasToast.show(context, '读不到配置列表（/config_list）');
-      return;
+    if (_pickingConfig) return;
+    _pickingConfig = true;
+    try {
+      final List<String> names = await OasApi.i.configList();
+      if (!mounted) return;
+      final String? picked = await showModalBottomSheet<String>(
+        context: context,
+        backgroundColor: Colors.transparent,
+        // 导入期间由弹层管理返回，避免重复打开文件选择器。
+        isDismissible: false,
+        enableDrag: false,
+        builder: (BuildContext c) => OasConfigPicker(names: names, api: OasApi.i),
+      );
+      if (!mounted) return;
+      // 导入确认可能已切换配置，即使未点列表也刷新当前配置文案。
+      setState(() {});
+      if (picked == null) return;
+      final bool saved = await OasApi.i.selectConfig(picked);
+      if (!mounted) return;
+      if (!saved) {
+        OasToast.show(context, '保存配置选择失败');
+        return;
+      }
+      setState(() {});
+      OasToast.show(context, '已切换到 $picked，下次启动托管就用它');
+    } catch (_) {
+      if (mounted) OasToast.show(context, '读取配置列表失败，请稍后重试');
+    } finally {
+      _pickingConfig = false;
     }
-    final String? picked = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (BuildContext c) {
-        final OasPalette p = c.oas;
-        return Container(
-          margin: const EdgeInsets.all(12),
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
-          decoration: BoxDecoration(
-            color: p.surface,
-            borderRadius: BorderRadius.circular(kRadiusCard),
-            border: Border.all(color: p.line),
-          ),
-          child: ListView(
-            padding: EdgeInsets.zero,
-            shrinkWrap: true,
-            children: <Widget>[
-              Text('选择配置（账号）',
-                  style: OasFont.song(size: 15, color: p.ink, weight: FontWeight.w700)),
-              const SizedBox(height: 10),
-              for (final String name in names)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: OasSoftButton(
-                    label: name == OasApi.i.activeConfig ? '$name（当前）' : name,
-                    color: name == OasApi.i.activeConfig ? p.vermilion : p.inkSoft,
-                    onTap: () => Navigator.of(c).pop(name),
-                  ),
-                ),
-            ],
-          ),
-        );
-      },
-    );
-    if (picked == null || !mounted) return;
-    final bool saved = await OasApi.i.selectConfig(picked);
-    if (!mounted) return;
-    if (!saved) {
-      OasToast.show(context, '保存配置选择失败');
-      return;
-    }
-    setState(() {});
-    OasToast.show(context, '已切换到 $picked，下次启动托管就用它');
   }
 
   /// 改称呼：点「我的」页账户卡上的名字就能改，留空则回到「<头像名>大人」。

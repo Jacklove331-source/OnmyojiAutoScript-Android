@@ -1,10 +1,13 @@
 package com.oas.oasx
 
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.provider.OpenableColumns
+import java.io.ByteArrayOutputStream
 import android.util.Log
 import androidx.core.content.FileProvider
 import com.chaquo.python.Python
@@ -12,6 +15,7 @@ import com.chaquo.python.android.AndroidPlatform
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import rikka.shizuku.Shizuku
 import java.io.File
 
 /**
@@ -34,6 +38,8 @@ class MainActivity : FlutterActivity() {
                         val page = call.argument<String>("page") ?: ""
                         result.success(openSystemPage(page))
                     }
+                    "pickConfig" -> pickConfig(result)
+                    "requestShizukuPermission" -> requestShizukuPermission(result)
                     "installApk" -> {
                         val path = call.argument<String>("path") ?: ""
                         result.success(installApk(path))
@@ -41,6 +47,135 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private var pendingShizuku: MethodChannel.Result? = null
+    private val shizukuPermissionListener = Shizuku.OnRequestPermissionResultListener { code, grant ->
+        if (code == SHIZUKU_REQUEST_CODE) {
+            runOnUiThread {
+                finishShizukuRequest(if (grant == PackageManager.PERMISSION_GRANTED) "granted" else "denied")
+            }
+        }
+    }
+    private val shizukuDeathListener = Shizuku.OnBinderDeadListener {
+        runOnUiThread { finishShizukuRequest("unavailable") }
+    }
+
+    private fun requestShizukuPermission(result: MethodChannel.Result) {
+        if (pendingShizuku != null) {
+            result.success("pending")
+            return
+        }
+        try {
+            when {
+                !Shizuku.pingBinder() -> result.success("unavailable")
+                Shizuku.isPreV11() -> result.success("unsupported")
+                Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED -> result.success("granted")
+                Shizuku.shouldShowRequestPermissionRationale() -> result.success("blocked")
+                else -> {
+                    pendingShizuku = result
+                    Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
+                    Shizuku.addBinderDeadListener(shizukuDeathListener)
+                    Shizuku.requestPermission(SHIZUKU_REQUEST_CODE)
+                }
+            }
+        } catch (_: Exception) {
+            if (pendingShizuku === result) finishShizukuRequest("failed")
+            else result.success("failed")
+        }
+    }
+
+    private fun finishShizukuRequest(status: String) {
+        val reply = pendingShizuku ?: return
+        pendingShizuku = null
+        Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
+        Shizuku.removeBinderDeadListener(shizukuDeathListener)
+        reply.success(status)
+    }
+
+    private var pendingConfig: MethodChannel.Result? = null
+
+    private class ConfigReadFailure(val code: String) : Exception()
+
+    private fun pickConfig(result: MethodChannel.Result) {
+        if (pendingConfig != null) {
+            result.error("config_busy", "正在导入配置，请稍候", null)
+            return
+        }
+        pendingConfig = result
+        try {
+            // Downloads 对 JSON 的 MIME 标记不统一，以实际显示名校验后缀。
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivityForResult(intent, CONFIG_REQUEST_CODE)
+        } catch (_: Exception) {
+            pendingConfig = null
+            result.error("config_read_failed", "读取配置文件失败，请重新选择", null)
+        }
+    }
+
+    private fun readConfig(uri: Uri, reply: MethodChannel.Result) {
+        try {
+            // 查询元数据和分块读取均在后台执行，不信任提供方报告的文件大小。
+            Thread({
+                var value: Map<String, Any>? = null
+                var failure: String? = null
+                try {
+                    val name = contentResolver.query(
+                        uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+                    )?.use { cursor ->
+                        val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (column >= 0 && cursor.moveToFirst()) cursor.getString(column) else null
+                    } ?: throw ConfigReadFailure("config_read_failed")
+                    if (!name.endsWith(".json", ignoreCase = true)) {
+                        throw ConfigReadFailure("config_not_json")
+                    }
+                    val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                        ByteArrayOutputStream().use { output ->
+                            val buffer = ByteArray(8192)
+                            var total = 0
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                if (count == 0) continue
+                                if (count > CONFIG_MAX_BYTES - total) {
+                                    throw ConfigReadFailure("config_too_large")
+                                }
+                                output.write(buffer, 0, count)
+                                total += count
+                            }
+                            output.toByteArray()
+                        }
+                    } ?: throw ConfigReadFailure("config_read_failed")
+                    value = mapOf("file_name" to name, "bytes" to bytes)
+                } catch (error: ConfigReadFailure) {
+                    failure = error.code
+                } catch (_: Exception) {
+                    failure = "config_read_failed"
+                }
+                runOnUiThread {
+                    // Activity 销毁后的旧结果不再发送给已断开的 Flutter 通道。
+                    if (pendingConfig === reply) {
+                        pendingConfig = null
+                        if (failure == null) reply.success(value)
+                        else reply.error(failure, "读取配置文件失败，请重新选择", null)
+                    }
+                }
+            }, "oas-config-reader").start()
+        } catch (_: Exception) {
+            pendingConfig = null
+            reply.error("config_read_failed", "读取配置文件失败，请重新选择", null)
+        }
+    }
+
+    override fun onDestroy() {
+        finishShizukuRequest("failed")
+        pendingConfig?.error("config_read_failed", "读取配置文件失败，请重新选择", null)
+        pendingConfig = null
+        super.onDestroy()
     }
 
     private fun installApk(path: String): Boolean {
@@ -84,7 +219,7 @@ class MainActivity : FlutterActivity() {
                     Uri.parse("package:$packageName"),
                 )
                 "shizuku" -> packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
-                    ?: Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                    ?: return false
                 else -> return false
             }
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -159,6 +294,22 @@ class MainActivity : FlutterActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == CONFIG_REQUEST_CODE) {
+            val reply = pendingConfig ?: return
+            if (resultCode == RESULT_CANCELED) {
+                pendingConfig = null
+                reply.success(null)
+            } else {
+                val uri = data?.data
+                if (resultCode != RESULT_OK || uri == null) {
+                    pendingConfig = null
+                    reply.error("config_read_failed", "读取配置文件失败，请重新选择", null)
+                } else {
+                    readConfig(uri, reply)
+                }
+            }
+            return
+        }
         if (requestCode == HiddenDisplay.REQUEST_CODE) {
             val ok = HiddenDisplay.onActivityResult(resultCode, data)
             Log.i(TAG, "hidden display consent ok=$ok")
@@ -168,6 +319,9 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val TAG = "OasPython"
+        private const val CONFIG_REQUEST_CODE = 4207
+        private const val SHIZUKU_REQUEST_CODE = 4208
+        private const val CONFIG_MAX_BYTES = 4 * 1024 * 1024
         const val PYTHON_SERVER_PORT = 22267
     }
 }

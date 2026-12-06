@@ -22,6 +22,51 @@ class _JavaOnlyShellResult:
 
 
 class WantedPanelAndBridgeTests(unittest.TestCase):
+    def test_task_package_uses_only_unambiguous_launcher(self) -> None:
+        official = "com.netease.onmyoji"
+        cps = official + ".wyzymnqsd_cps"
+        fake_shizuku = mock.Mock()
+        available = {official, cps}
+        fake_shizuku.resolveLauncherActivity.side_effect = (
+            lambda package: f"{package}/.Client" if package in available else ""
+        )
+        with (
+            mock.patch.object(bridge, "_SHIZUKU", fake_shizuku),
+            mock.patch.object(bridge, "_TARGET_PACKAGE", official),
+            mock.patch.object(bridge, "_PREFERRED_TARGET_PACKAGE", ""),
+        ):
+            self.assertEqual(bridge.resolve_task_package(cps, desktop_imported=True), cps)
+            bridge.set_target_package(cps, remember=False)
+            with self.assertRaisesRegex(RuntimeError, "多个"):
+                bridge.resolve_task_package("auto")
+            bridge.set_target_package(official)
+            self.assertEqual(bridge.resolve_task_package("auto"), official)
+
+            available.remove(cps)
+            self.assertEqual(bridge.resolve_task_package(cps, desktop_imported=True), official)
+            with self.assertRaisesRegex(RuntimeError, "指定的客户端不可启动"):
+                bridge.resolve_task_package(cps)
+            available.add(official + ".mi")
+            with self.assertRaisesRegex(RuntimeError, "多个"):
+                bridge.resolve_task_package(cps, desktop_imported=True)
+            available.clear()
+            with self.assertRaisesRegex(RuntimeError, "未找到"):
+                bridge.resolve_task_package("auto")
+
+    def test_rejected_main_launch_does_not_wait_for_process(self) -> None:
+        package = "com.netease.onmyoji.wyzymnqsd_cps"
+        fake_shizuku = mock.Mock()
+        fake_shizuku.launchOnDisplay.return_value = False
+        with (
+            mock.patch.object(bridge, "_SHIZUKU", fake_shizuku),
+            mock.patch.object(bridge, "game_running", return_value=False) as running,
+            mock.patch.object(bridge.time, "sleep") as sleep,
+        ):
+            self.assertFalse(bridge.ensure_game_started(package))
+        fake_shizuku.launchOnDisplay.assert_called_once_with(package, -1)
+        running.assert_called_once_with(package)
+        sleep.assert_not_called()
+
     def test_game_running_reads_kotlin_get_output(self) -> None:
         fake_shizuku = mock.Mock()
         fake_shizuku.exec.side_effect = lambda cmd, timeout=5000: (
@@ -29,6 +74,12 @@ class WantedPanelAndBridgeTests(unittest.TestCase):
         )
         with mock.patch.object(bridge, "_SHIZUKU", fake_shizuku):
             self.assertTrue(bridge.game_running("com.netease.onmyoji"))
+
+    def test_game_running_does_not_treat_shell_errors_as_process_ids(self) -> None:
+        fake_shizuku = mock.Mock()
+        fake_shizuku.exec.return_value = _JavaOnlyShellResult(-1, "shizuku permission not granted")
+        with mock.patch.object(bridge, "_SHIZUKU", fake_shizuku):
+            self.assertFalse(bridge.game_running("com.netease.onmyoji"))
 
     def test_game_running_falls_back_to_ps_when_pidof_empty(self) -> None:
         fake_shizuku = mock.Mock()

@@ -24,6 +24,7 @@ class LoginProbe:
             click_record_clear=lambda: self.calls.append("reset clicks"),
             desktop_mark_logged_in=lambda: self.calls.append("mark desktop ready"),
             _ensure_display=lambda: 2,
+            _target=lambda: 'test.game',
         )
         self.config = SimpleNamespace(
             restart=SimpleNamespace(harvest_config=SimpleNamespace(enable=harvest)),
@@ -36,7 +37,8 @@ class LoginProbe:
     def harvest(self):
         self.calls.append("harvest")
 
-    def authenticate(self, display, *, character):
+    def authenticate(self, display, *, character, package):
+        assert package == 'test.game'
         self.calls.append(("mobile login", display, character))
         return True
 
@@ -56,13 +58,13 @@ class RestartLoginTests(unittest.TestCase):
     def test_mobile_failure_reports_failure_before_harvest(self):
         handler = LoginProbe()
         with self.assertRaisesRegex(RequestHumanTakeover, "Android"):
-            handler.run(lambda display, *, character: False)
+            handler.run(lambda display, *, character, package: False)
         self.assertEqual(handler.calls, ["reset navigation", "reset clicks"])
 
     def test_cancel_propagates_before_harvest(self):
         handler = LoginProbe()
 
-        def cancel(display, *, character):
+        def cancel(display, *, character, package):
             raise TaskCancelled
 
         with self.assertRaises(TaskCancelled):
@@ -80,7 +82,7 @@ class RestartLoginTests(unittest.TestCase):
     def test_android_restart_role_failure_skips_harvest(self):
         handler = LoginProbe(character="指定测试角色")
         with self.assertRaisesRegex(RequestHumanTakeover, "Android"):
-            handler.run(lambda display, *, character: False, verify_configured_character=True)
+            handler.run(lambda display, *, character, package: False, verify_configured_character=True)
         self.assertEqual(handler.calls, ["reset navigation", "reset clicks"])
 
     def test_other_explicit_character_caller_retains_original_login(self):

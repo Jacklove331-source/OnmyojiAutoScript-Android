@@ -1393,10 +1393,40 @@ class _Handler(BaseHTTPRequestHandler):
             return
         self._send(200, b"true", "text/plain")
 
+    def _import_config(self, file_name: str) -> None:
+        try:
+            from .config_import import MAX_CONFIG_BYTES, ConfigImportError, import_config
+        except Exception:
+            self._send_json(500, {"ok": False, "error": "配置服务初始化失败，请重试"})
+            return
+
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+            if length > MAX_CONFIG_BYTES:
+                self._send_json(413, {"ok": False, "error": "配置文件不能超过 4 MiB"})
+                return
+            if length <= 0 or not file_name.lower().endswith('.json'):
+                raise ConfigImportError('请选择非空的 .json 配置文件')
+            raw = self.rfile.read(length)
+            if len(raw) != length:
+                raise ConfigImportError('配置文件读取不完整，请重新选择')
+            result = import_config(_workspace(), file_name, raw)
+        except ConfigImportError as error:
+            self._send_json(400, {"ok": False, "error": str(error)})
+            return
+        except Exception:
+            self._send_json(500, {"ok": False, "error": "导入配置失败，请重试"})
+            return
+
+        self._send_json(200, {"ok": True, **result, "configs": _config_list()})
+
     def do_POST(self) -> None:  # noqa: N802
         global VIRTUAL_DISPLAY_ID
         route = urlparse(self.path)
         query = {k: v[0] for k, v in parse_qs(route.query).items()}
+        if route.path == "/config/import":
+            self._import_config(query.get('file_name', ''))
+            return
         try:
             if route.path == "/background/start":
                 package = bridge.target_package()

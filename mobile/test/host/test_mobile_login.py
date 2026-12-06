@@ -109,7 +109,7 @@ class LoginFlow:
             stack.enter_context(patch.object(login.matcher, "match", self.match))
             stack.enter_context(patch.object(login.bridge, "display_tap", lambda *args: self.taps.append(args) or True))
             stack.enter_context(patch.object(
-                login, "_restart_client", lambda display: self.restarts.append(display) or 2))
+                login, "_restart_client", lambda display, package: self.restarts.append(display) or 2))
             return login.ensure_logged_in(2, timeout, character=character)
 
 

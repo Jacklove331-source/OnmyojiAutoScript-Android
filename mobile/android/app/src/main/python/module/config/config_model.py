@@ -8,9 +8,10 @@ import re
 import inflection
 
 from pathlib import Path
-from pydantic import BaseModel, ValidationError, Field
+from pydantic import BaseModel, ValidationError, Field, PrivateAttr
 
 from module.config.utils import *
+from module.config.desktop_compat import IMPORT_MARKER, desktop_task_view, merge_config_document
 from module.logger import logger
 
 # 导入配置的Python文件
@@ -171,17 +172,21 @@ class ConfigModel(ConfigBase):
     guild_activity_monitor: GuildActivityMonitor = Field(default_factory=GuildActivityMonitor)
     budokai_tournament: BudokaiTournament = Field(default_factory=BudokaiTournament)
 
-    def __init__(self, config_name: str=None) -> None:
-        """
+    _desktop_imported: bool = PrivateAttr(default=False)
 
-        :param config_name:
-        """
-        if not config_name:
-            super().__init__()
-            return
-        data = self.read_json(config_name)
-        data["config_name"] = config_name
+    def __init__(self, config_name: str=None, *, document: dict=None) -> None:
+        if document is None:
+            document = self.read_json(config_name) if config_name else {}
+        desktop_imported = document.get(IMPORT_MARKER) is True
+        data = desktop_task_view(document) if desktop_imported else dict(document)
+        if config_name:
+            data['config_name'] = config_name
         super().__init__(**data)
+        super().__setattr__('_desktop_imported', desktop_imported)
+
+    @property
+    def desktop_imported(self) -> bool:
+        return self._desktop_imported
 
     def __setattr__(self, key, value):
         """
@@ -213,7 +218,14 @@ class ConfigModel(ConfigBase):
         :return:
         """
         filepath = Path.cwd() / "config" / f"{config_name}.json"
-        write_file(filepath, data)
+        # 导入文件仍是原始文档。以当前磁盘模型为基线，保留未知字段及未修改的旧值。
+        def preserve_import(document, updated):
+            if isinstance(document, dict) and document.get(IMPORT_MARKER) is True:
+                baseline = ConfigModel(config_name, document=document).model_dump()
+                return merge_config_document(document, baseline, updated)
+            return updated
+
+        write_file(filepath, data, prepare=preserve_import)
 
     def gui_args(self, task: str) -> str:
         """
@@ -489,16 +501,13 @@ class ConfigModel(ConfigBase):
     def reset_datetime_for_all_enabled_tasks(self, task_datetime: datetime):
         logger.warn(f"trying to reset datetime of all tasks to: {task_datetime}")
         # logger.info(f"current config: {self.dict()}")
-        data = self.dict()
+        data = self.model_dump()
         self.replace_next_run(data, task_datetime)
         # logger.info(f"new config: {data}")
 
-        # write to json config  file
+        # write to json config file and reload through the same compatibility path
         self.write_json(self.config_name, data)
-
-        # reload from the newly modified json config file
-        data = self.read_json(self.config_name)
-        super().__init__(**data)
+        self.__init__(self.config_name)
 
 
 if __name__ == "__main__":

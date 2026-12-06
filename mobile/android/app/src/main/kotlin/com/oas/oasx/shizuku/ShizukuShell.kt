@@ -284,11 +284,17 @@ object ShizukuShell {
     /** 解析包的 launcher Activity（game 这类包用 MAIN/LAUNCHER intent 常解析失败，必须拿 component）。 */
     @JvmStatic
     fun resolveLauncherActivity(packageName: String): String {
-        val out = exec("cmd package resolve-activity --brief -c android.intent.category.LAUNCHER $packageName").output
-        // 输出末尾是 `pkg/activity`，前面还有 priority=... 之类的行
-        return out.lineSequence()
+        if (!Regex("[A-Za-z][A-Za-z0-9_.]*").matches(packageName)) return ""
+        val result = exec(
+            "cmd package resolve-activity --brief -a android.intent.action.MAIN " +
+                "-c android.intent.category.LAUNCHER -p $packageName",
+            5000
+        )
+        if (result.code != 0) return ""
+        // 只接受该包的启动组件，避免把同前缀的其他渠道客户端当作目标。
+        return result.output.lineSequence()
             .map { it.trim() }
-            .lastOrNull { it.contains("/") && it.startsWith(packageName) }
+            .lastOrNull { it.startsWith("$packageName/") }
             ?: ""
     }
 
@@ -298,11 +304,12 @@ object ShizukuShell {
         val target = if (component.isNotEmpty()) "-n $component" else
             "-a android.intent.action.MAIN -c android.intent.category.LAUNCHER $packageName"
         // displayId < 0 = 主屏模式：不带 --display（vivo 上 --display 0 同样不合法）
-        val cmd = if (displayId < 0) "am start -W $target" else "am start --display $displayId -W $target"
-        val result = exec(cmd, 60000)
+        // 主屏只确认系统受理请求，进程就绪由 Python 轮询；副屏沿用等待放置的路径。
+        val result = if (displayId < 0) exec("am start $target", 15000)
+            else exec("am start --display $displayId -W $target", 60000)
         val text = result.output
-        val ok = text.contains("Status: ok") ||
-            (result.code == 0 && !text.contains("Error") && !text.contains("does not exist"))
+        val ok = result.code == 0 && !text.contains("Error") && !text.contains("Exception") &&
+            !text.contains("does not exist") && !text.contains("Status: timeout")
         Log.i(TAG, "launch $packageName on display $displayId component=$component ok=$ok ${text.take(160)}")
         return ok
     }

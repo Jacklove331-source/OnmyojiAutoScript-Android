@@ -53,6 +53,8 @@ DEFAULT_BRANCH = "main"
 DEFAULT_BASE_URL = "https://github.com"
 MANIFEST_PATH = "datapack/manifest.json"
 DEFAULT_PATCH_FILE = "datapack/oas-patch.zip"
+# 此 APK 的源码已包含该版本的热更，重新加载旧覆盖层会替换新版配置模型。
+BUNDLED_PATCH_VERSION = "2026.12.04.202028"
 
 USER_AGENT = "OASX-Mobile/1.0"
 
@@ -281,9 +283,18 @@ def _read_applied_manifest(overlay) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _included_in_apk(version: str) -> bool:
+    try:
+        parts = tuple(map(int, version.split(".")))
+    except ValueError:
+        return False
+    return len(parts) == 4 and parts <= tuple(map(int, BUNDLED_PATCH_VERSION.split(".")))
+
+
 def _installed_version(workspace: str) -> str:
     applied = _read_applied_manifest(_overlay_dir(workspace))
-    return str(applied.get("version") or "")
+    version = str(applied.get("version") or "")
+    return version if version and not _included_in_apk(version) else BUNDLED_PATCH_VERSION
 
 
 def _record_check(workspace: str, manifest: object) -> None:
@@ -657,6 +668,9 @@ def activate_overlay(workspace: str, reload_modules: bool = False) -> dict:
         applied_path = overlay / APPLIED_MANIFEST_NAME
         active = overlay.is_dir() and applied_path.is_file()
         applied = _read_applied_manifest(overlay) if active else {}
+        if active and _included_in_apk(str(applied.get("version") or "")):
+            active = False
+            applied = {}
 
         # 若用户已覆盖安装更高 build 的 APK，旧 APK 时期下载的热更包可能包含陈旧代码，
         # 自动停用旧覆盖层（移至 prev 备份），优先使用新 APK 内置文件。
@@ -733,6 +747,9 @@ def get_status(workspace: str) -> dict:
         applied_path = overlay / APPLIED_MANIFEST_NAME
         active = overlay.is_dir() and applied_path.is_file()
         applied = _read_applied_manifest(overlay) if active else {}
+        if active and _included_in_apk(str(applied.get("version") or "")):
+            active = False
+            applied = {}
 
         state = _STATE.get(_state_key(workspace)) or {}
         remote = state.get("remote_manifest")
@@ -747,7 +764,7 @@ def get_status(workspace: str) -> dict:
             "has_token": bool(token),
             "token_hint": ("****" + token[-4:]) if len(token) >= 4 else "",
             "active": bool(active),
-            "installed_version": str(applied.get("version") or ""),
+            "installed_version": str(applied.get("version") or BUNDLED_PATCH_VERSION),
             "installed_at": str(applied.get("installed_at") or ""),
             "installed_note": str(applied.get("note") or ""),
             "can_rollback": _prev_dir(workspace).is_dir(),
@@ -806,7 +823,7 @@ def check_update(workspace: str) -> dict:
         installed_version = _installed_version(workspace)
         return {
             "ok": True,
-            "has_update": version.strip() != installed_version,
+            "has_update": not _included_in_apk(version.strip()) and version.strip() != installed_version,
             "installed_version": installed_version,
             "remote": manifest,
         }
@@ -946,6 +963,8 @@ def _apply_update_locked(workspace: str, zip_bytes, manifest, cfg: dict) -> dict
 
     if not expected_sha:
         return {"ok": False, "error": "清单缺少 sha256 字段"}
+    if _included_in_apk(version):
+        return {"ok": False, "error": "当前 APK 已包含此版本的热更新"}
 
     payload = zip_bytes
     if payload is None:
