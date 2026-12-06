@@ -176,7 +176,7 @@ def run_task(name: str, config_name: str = 'oas1', wait: bool = False,
                             TASK_STATE['phase'] = 'login'
                         device.app_start()
                         checkpoint()
-                        confirmed = ensure_logged_in(device._ensure_display())
+                        confirmed = ensure_logged_in(device._ensure_display(), package=device._target())
                         checkpoint()
                         _log(f'login result: {confirmed}')
                         if not confirmed:

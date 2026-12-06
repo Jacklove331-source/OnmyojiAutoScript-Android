@@ -46,11 +46,11 @@ class RuntimeTests(unittest.TestCase):
         import oas_mobile
         oas_mobile.bridge = bridge
         login = types.ModuleType('oas_mobile.login')
-        login.ensure_logged_in = lambda display: self.login_ok
+        login.ensure_logged_in = lambda display, *, package: self.login_ok
         sys.modules['oas_mobile.login'] = login
         device = types.ModuleType('module.device.device')
         device.Device = lambda config: types.SimpleNamespace(
-            app_start=lambda: 1, _ensure_display=lambda: 1,
+            app_start=lambda: 1, _ensure_display=lambda: 1, _target=lambda: 'test.game',
             stuck_record_clear=lambda: setattr(self, 'navigation_timer_reset', True),
         )
         sys.modules['module.device.device'] = device

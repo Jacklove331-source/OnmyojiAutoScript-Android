@@ -120,6 +120,10 @@ class ConfigImportTests(unittest.TestCase):
         self.assertEqual(result['config_name'], '测试配置')
         self.assertFalse(result['renamed'])
         self.assertEqual(self.read_document('测试配置')['config_name'], '测试配置')
+        model = ConfigModel('测试配置')
+        self.assertTrue(model.desktop_imported)
+        self.assertNotIn('_desktop_imported', model.model_dump())
+        self.assertFalse(ConfigModel().desktop_imported)
 
     def test_import_succeeds_on_filesystem_without_hard_links(self):
         with patch('module.config.atomicwrites._move_atomic',

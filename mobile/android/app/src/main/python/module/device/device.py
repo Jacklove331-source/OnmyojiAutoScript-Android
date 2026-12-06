@@ -60,11 +60,10 @@ class Device:
         self._image_frame_id = 0
         self._lock = threading.Lock()
         self._display_id = -1
-        configured = getattr(getattr(getattr(config, 'script', None), 'device', None), 'package_name', 'auto')
-        configured = str(getattr(configured, 'value', configured))
-        if configured not in ('auto', '', 'None'):
-            bridge.set_target_package(configured)
-        self._target_package = bridge.target_package()
+        settings = getattr(getattr(config, 'script', None), 'device', None)
+        configured = getattr(settings, 'package_name', 'auto')
+        self._configured_package = str(getattr(configured, 'value', configured) or 'auto')
+        self._target_package = bridge.target_package() if config is None else ''
         self._last_save = {}
         self.is_desktop = False
         self.click_record = deque(maxlen=15)
@@ -81,7 +80,16 @@ class Device:
         self.screenshot_deque = deque(maxlen=4)
 
     def _target(self) -> str:
-        self._target_package = bridge.target_package() or self._target_package
+        if not self._target_package:
+            checkpoint()
+            package = bridge.resolve_task_package(
+                self._configured_package,
+                desktop_imported=bool(getattr(self.config, 'desktop_imported', False)),
+            )
+            if self._configured_package not in ('auto', package):
+                logger.info(f'[mobile] 导入配置的客户端不可启动，改用手机上的 {package}')
+            self._target_package = package
+            bridge.set_target_package(package, remember=False)
         return self._target_package
 
     # ---------------------------------------------------------------- 基础状态
@@ -111,12 +119,17 @@ class Device:
 
     def _ensure_display(self) -> int:
         """确保虚拟屏可用（overlay 屏会被系统销毁，重建后把游戏搬回来）。"""
+        target = self._target()
         stream_display = bridge.vdstream_display()
         if bridge.vdstream_running() and stream_display >= 0:
             try:
                 info = bridge.vdstream_info()
             except Exception:  # noqa: BLE001
                 info = {}
+            attached = info.get('target_package')
+            if attached and attached != target:
+                self._display_id = bridge.display_ensure_app(target)
+                return self._display_id
             if info.get('target_on_display', True) is not False:
                 self._display_id = stream_display
                 return stream_display
@@ -186,8 +199,7 @@ class Device:
                 return -1
             target = self._target()
             disp = bridge.display_ensure_app(target)
-            if disp < 0:
-                bridge.ensure_game_started(target)
+            if disp < 0 and bridge.ensure_game_started(target):
                 disp = bridge.display_ensure_app(target)
             if disp >= 0:
                 self._display_id = disp
@@ -491,17 +503,19 @@ class Device:
         self._display_id = bridge.display_ensure_app(target)
         if self._display_id < 0:
             if not bridge.ensure_game_started(target):
-                logger.warning('[mobile] target game is not running; continuing anyway')
+                raise RuntimeError(f'主屏启动游戏失败（{target}），请在手机桌面手动打开一次游戏并检查提示')
             checkpoint()
             self._display_id = bridge.display_ensure_app(target)
         if self._display_id < 0:
-            raise RuntimeError('cannot launch target app on the background display')
+            raise RuntimeError(f'游戏已启动，但无法放到后台屏（{target}），请检查 Shizuku 和后台显示状态')
         logger.info(f"[mobile] app_start -> display {self._display_id}")
         return self._display_id
 
     def app_stop(self) -> None:
         from oas_mobile.shizuku_exec import exec_shell
-        exec_shell(f"am force-stop {self._target()}")
+        target = self._target()
+        checkpoint()
+        exec_shell(f"am force-stop {target}")
         logger.info("[mobile] app stopped")
 
     def app_lost_login(self) -> bool:

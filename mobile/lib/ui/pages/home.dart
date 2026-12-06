@@ -508,22 +508,32 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _queueSectionHeader(OasPalette p) {
-    return Row(
+    // 宽度足够时统计靠右，空间不足时换到下一行。
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 6,
+      runSpacing: 4,
       children: <Widget>[
-        Text(
-          '任务排序',
-          style: TextStyle(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w700,
-            color: p.ink,
-          ),
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 6,
+          runSpacing: 4,
+          children: <Widget>[
+            Text(
+              '任务排序',
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: p.ink,
+              ),
+            ),
+            Text(
+              '${_queue.length} 项排队',
+              style: TextStyle(fontSize: 11, color: p.inkDim),
+            ),
+          ],
         ),
-        const SizedBox(width: 6),
-        Text(
-          '${_queue.length} 项排队',
-          style: TextStyle(fontSize: 11, color: p.inkDim),
-        ),
-        const Spacer(),
         Text(
           '待执行 $_pendingCount · 等待 $_waitingCount',
           style: TextStyle(

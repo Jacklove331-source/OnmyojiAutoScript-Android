@@ -223,7 +223,8 @@ class LoginHandler(BaseTask, RestartAssets, GameUiAssets, GeneralBuffAssets):
                     from oas_mobile.login import ensure_logged_in
 
                     display = self.device._ensure_display()
-                    if display < 0 or not ensure_logged_in(display, character=character):
+                    if display < 0 or not ensure_logged_in(
+                            display, character=character, package=self.device._target()):
                         message = ('Android restart could not verify the configured character' if character
                                    else 'Android restart could not confirm login')
                         raise RequestHumanTakeover(message)

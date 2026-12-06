@@ -8,7 +8,7 @@ import re
 import inflection
 
 from pathlib import Path
-from pydantic import BaseModel, ValidationError, Field
+from pydantic import BaseModel, ValidationError, Field, PrivateAttr
 
 from module.config.utils import *
 from module.config.desktop_compat import IMPORT_MARKER, desktop_task_view, merge_config_document
@@ -172,13 +172,21 @@ class ConfigModel(ConfigBase):
     guild_activity_monitor: GuildActivityMonitor = Field(default_factory=GuildActivityMonitor)
     budokai_tournament: BudokaiTournament = Field(default_factory=BudokaiTournament)
 
+    _desktop_imported: bool = PrivateAttr(default=False)
+
     def __init__(self, config_name: str=None, *, document: dict=None) -> None:
         if document is None:
             document = self.read_json(config_name) if config_name else {}
-        data = desktop_task_view(document) if document.get(IMPORT_MARKER) is True else dict(document)
+        desktop_imported = document.get(IMPORT_MARKER) is True
+        data = desktop_task_view(document) if desktop_imported else dict(document)
         if config_name:
             data['config_name'] = config_name
         super().__init__(**data)
+        super().__setattr__('_desktop_imported', desktop_imported)
+
+    @property
+    def desktop_imported(self) -> bool:
+        return self._desktop_imported
 
     def __setattr__(self, key, value):
         """

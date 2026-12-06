@@ -30,6 +30,7 @@ from pydantic_impl import (  # noqa: F401
     BaseSettings,
     NonNegativeInt,
     PositiveInt,
+    PrivateAttr,
     confloat,
     conint,
     conlist,

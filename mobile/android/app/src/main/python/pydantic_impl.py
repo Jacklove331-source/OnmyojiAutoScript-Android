@@ -23,6 +23,7 @@ from _pydantic_v1 import (  # noqa: F401 - v1 风格 API 原样转出（OAS 代�
     Field,
     NonNegativeInt,
     PositiveInt,
+    PrivateAttr,
     ValidationError,
     confloat,
     conint,

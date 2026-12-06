@@ -147,6 +147,18 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('庭院在窄屏和大字体下可正常布局', (WidgetTester tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 720));
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(() async {
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+      await tester.binding.setSurfaceSize(null);
+    });
+
+    await showHome(tester);
+    expect(find.text('开始托管'), findsOneWidget);
+  });
+
   testWidgets('expanding queue reveals all 24 scheduled tasks',
       (WidgetTester tester) async {
     await showHome(tester);

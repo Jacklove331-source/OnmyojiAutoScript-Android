@@ -393,14 +393,13 @@ def _ocr_with_timeout(frame, timeout: float = 20.0):
     return box.get("results") or []
 
 
-def _restart_client(display: int) -> int:
+def _restart_client(display: int, package: str) -> int:
     """强制重启一个卡住的游戏客户端，并把它重新放回 `display`。
 
     实测场景（+35，run 7c548da5…）：游戏进程还活着、帧也还在出，但画面停在同一张
     静态场景上 5 分钟，登录守卫没有任何分支能命中。手工 `am force-stop` + 冷启动
     能让游戏重新走完引导 CG 到「进入游戏」页，所以这里把同一动作做成一次性自救。
     """
-    package = bridge.target_package()
     if not package:
         return -1
     try:
@@ -420,10 +419,12 @@ def _restart_client(display: int) -> int:
     return restored
 
 
-def ensure_logged_in(display: int, timeout: float = LOGIN_TIMEOUT, *, character: str = "") -> bool:
+def ensure_logged_in(display: int, timeout: float = LOGIN_TIMEOUT, *,
+                     character: str = "", package: str | None = None) -> bool:
     """Enter using the saved server, or select the configured character on Android."""
     import cv2
 
+    package = package or bridge.target_package()
     deadline = time.monotonic() + min(max(float(timeout), 1.0), LOGIN_TIMEOUT)
     character = "".join(character.split())
     character_selected = not character
@@ -464,7 +465,7 @@ def ensure_logged_in(display: int, timeout: float = LOGIN_TIMEOUT, *, character:
             if capture_failures % 5 == 0 and capture_rebuilds < 3:
                 capture_rebuilds += 1
                 try:
-                    rebuilt = bridge.display_ensure_app(bridge.target_package())
+                    rebuilt = bridge.display_ensure_app(package)
                 except Exception as error:  # noqa: BLE001
                     rebuilt = -1
                     logger.warning(f"[mobile] login display rebuild raised: {error!r}")
@@ -784,7 +785,7 @@ def ensure_logged_in(display: int, timeout: float = LOGIN_TIMEOUT, *, character:
                         f"[mobile] login screen still frozen after {frozen:.0f}s "
                         f"(motion={motion:.2f}, home score {home.get('score')}),"
                         f" restarting the game client")
-                    restored = _restart_client(display)
+                    restored = _restart_client(display, package)
                     if restored >= 0:
                         display = restored
                     previous_gray = None
